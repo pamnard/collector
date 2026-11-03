@@ -1,0 +1,28 @@
+{
+  "__typename": "Tweet",
+  "id_str": "2116857257245987236",
+  "text": "https://t.co/gwwIHtyCRQ",
+  "user": {
+    "screen_name": "DeepSeekHarness"
+  },
+  "entities": {
+    "urls": [
+      {
+        "display_url": "x.com/i/article/2116…",
+        "expanded_url": "https://x.com/i/article/2116829218935857152",
+        "url": "https://t.co/gwwIHtyCRQ"
+      }
+    ]
+  },
+  "article": {
+    "rest_id": "2116829218935857152",
+    "title": "Exploring Super-agent Design: Towards a More Autonomous Agent System",
+    "preview_text": "The original article is in Chinese. This is a machine translation.",
+    "cover_media": {
+      "media_info": {
+        "__typename": "ApiImage",
+        "original_img_url": "https://pbs.twimg.com/media/HWCG3p_a4AAGJPI.jpg"
+      }
+    }
+  }
+}

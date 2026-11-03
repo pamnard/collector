@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  articleTargetFromStatusSyndication,
   parseStatusFromSyndication,
   stripTrailingMediaShortLinks,
 } from "./parse-status.js";
@@ -160,4 +161,82 @@ describe("parseStatusFromSyndication (#954)", () => {
       },
     ]);
   });
+
+  it("returns null for article-share status whose text is only t.co", () => {
+    const parsed = parseStatusFromSyndication(
+      {
+        id_str: "2116857257245987236",
+        text: "https://t.co/gwwIHtyCRQ",
+        user: { screen_name: "DeepSeekHarness" },
+        article: { rest_id: "2116829218935857152" },
+        entities: {
+          urls: [
+            {
+              expanded_url:
+                "https://x.com/i/article/2116829218935857152",
+            },
+          ],
+        },
+      },
+      "2116857257245987236",
+    );
+    expect(parsed).toBeNull();
+  });
 });
+
+describe("articleTargetFromStatusSyndication (#954)", () => {
+  it("prefers article.rest_id and matching expanded /i/article URL", () => {
+    expect(
+      articleTargetFromStatusSyndication({
+        text: "https://t.co/gwwIHtyCRQ",
+        user: { screen_name: "DeepSeekHarness" },
+        article: { rest_id: "2116829218935857152" },
+        entities: {
+          urls: [
+            {
+              expanded_url:
+                "https://x.com/i/article/2116829218935857152",
+            },
+          ],
+        },
+      }),
+    ).toEqual({
+      articleId: "2116829218935857152",
+      username: "DeepSeekHarness",
+      sourceUrl: "https://x.com/i/article/2116829218935857152",
+    });
+  });
+
+  it("falls back to entities.urls expanded article URL", () => {
+    expect(
+      articleTargetFromStatusSyndication({
+        text: "https://t.co/gwwIHtyCRQ",
+        user: { screen_name: "writer" },
+        entities: {
+          urls: [
+            {
+              expanded_url: "https://example.com/not-twitter",
+            },
+            {
+              expanded_url: "https://x.com/writer/article/ArtId01",
+            },
+          ],
+        },
+      }),
+    ).toEqual({
+      articleId: "ArtId01",
+      username: "writer",
+      sourceUrl: "https://x.com/writer/article/ArtId01",
+    });
+  });
+
+  it("returns null when no article target is present", () => {
+    expect(
+      articleTargetFromStatusSyndication({
+        text: "hello",
+        user: { screen_name: "jack" },
+      }),
+    ).toBeNull();
+  });
+});
+

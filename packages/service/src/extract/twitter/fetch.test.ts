@@ -107,6 +107,75 @@ describe("fetchTwitterContent (#954)", () => {
     expect(result.value.media[0]?.url).toContain("fixture-article.jpg");
   });
 
+  it("follows status article share via fxtwitter first", async () => {
+    const share = readFixture("status-article-share.json");
+    const fx = readFixture("fx-status-article.json");
+    const result = await fetchTwitterContent(
+      "https://x.com/DeepSeekHarness/status/2116857257245987236",
+      {
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.startsWith("https://cdn.syndication.twimg.com/tweet-result")) {
+            expect(url).toContain("2116857257245987236");
+            return textResponse(share, { contentType: "application/json" });
+          }
+          if (url.includes("api.fxtwitter.com")) {
+            expect(url).toContain("2116857257245987236");
+            return textResponse(fx, { contentType: "application/json" });
+          }
+          throw new Error(`unexpected URL: ${url}`);
+        },
+      },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.value.kind).toBe("article");
+    expect(result.value.contentId).toBe("2116829218935857152");
+    expect(result.value.title).toContain("Super-agent Design");
+    expect(result.value.text).toContain("Full article body paragraph one");
+    expect(result.value.text).not.toContain("Truncated preview only");
+    expect(result.value.authorUsername).toBe("DeepSeekHarness");
+    expect(result.value.media.some((m) => m.url.includes("HWB910MbcAAF68B"))).toBe(
+      true,
+    );
+  });
+
+  it("falls back to article HTML when fxtwitter has no article body", async () => {
+    const share = readFixture("status-article-share.json");
+    const html = readFixture("article-page.html");
+    const result = await fetchTwitterContent(
+      "https://x.com/DeepSeekHarness/status/2116857257245987236",
+      {
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.startsWith("https://cdn.syndication.twimg.com/tweet-result")) {
+            return textResponse(share, { contentType: "application/json" });
+          }
+          if (url.includes("api.fxtwitter.com")) {
+            return textResponse(
+              JSON.stringify({ code: 200, tweet: { id: "2116857257245987236" } }),
+              { contentType: "application/json" },
+            );
+          }
+          if (url.includes("/i/article/2116829218935857152")) {
+            return textResponse(html);
+          }
+          throw new Error(`unexpected URL: ${url}`);
+        },
+      },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.value.kind).toBe("article");
+    expect(result.value.contentId).toBe("2116829218935857152");
+    expect(result.value.title).toBe("Deep dive into notes");
+    expect(result.value.text).toContain("Full article body paragraph one");
+  });
+
   it("resolves t.co to status then syndication", async () => {
     const redirect = readFixture("tco-redirect.html");
     const status = readFixture("status-syndication.json");

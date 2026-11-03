@@ -1,0 +1,59 @@
+{
+  "code": 200,
+  "message": "OK",
+  "tweet": {
+    "id": "2116857257245987236",
+    "author": { "screen_name": "DeepSeekHarness" },
+    "article": {
+      "id": "2116829218935857152",
+      "title": "Exploring Super-agent Design: Towards a More Autonomous Agent System",
+      "preview_text": "Truncated preview only — not the body.",
+      "content": {
+        "blocks": [
+          {
+            "text": "Exploring Super-agent Design",
+            "type": "header-one",
+            "entityRanges": []
+          },
+          {
+            "text": "Full article body paragraph one with real substance.",
+            "type": "unstyled",
+            "entityRanges": []
+          },
+          {
+            "text": "Paragraph two continues the article.",
+            "type": "unstyled",
+            "entityRanges": []
+          },
+          {
+            "text": "",
+            "type": "atomic",
+            "entityRanges": [{ "key": "12", "offset": 0, "length": 0 }]
+          }
+        ],
+        "entityMap": [
+          {
+            "key": "12",
+            "value": {
+              "type": "MEDIA",
+              "data": {
+                "mediaItems": [
+                  { "mediaId": "2116830188361445376" }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "media_entities": [
+        {
+          "media_id": "2116830188361445376",
+          "media_info": {
+            "__typename": "ApiImage",
+            "original_img_url": "https://pbs.twimg.com/media/HWB910MbcAAF68B.jpg"
+          }
+        }
+      ]
+    }
+  }
+}
