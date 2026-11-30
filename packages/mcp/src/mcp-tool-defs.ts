@@ -153,7 +153,8 @@ export const COLLECTOR_MCP_TOOL_DEFS = [
       "Wait until background work after a save has finished for one item revision " +
       "(search index / derived fields). Use when a later step needs that state ready. " +
       "Ordinary create/update does not require this. " +
-      "Pass contentRevision from the item returned by create/update.",
+      "Pass the item's `content_revision` as contentRevision. " +
+      "Returns { status, contentRevision }.",
     buildSchema: (p) => ({
       itemId: p.requiredString(ITEM_ID_DESCRIPTION),
       contentRevision: p.requiredInt(
@@ -248,7 +249,7 @@ export const COLLECTOR_MCP_TOOL_DEFS = [
       "Move an item into a folder (same as collector_update_item with folder_path). " +
       "itemId is the vault-relative .md path. Empty destination becomes Inbox. " +
       "After the move the item id is {folder}/{filename}.md. " +
-      "Returns { ok, itemId, folder_path, item } where itemId is the **new** path — use that afterward.",
+      "Returns the updated item; use its `id` (the **new** path) afterward.",
     buildSchema: (p) => ({
       itemId: p.requiredString(ITEM_ID_DESCRIPTION),
       folderPath: p.requiredString(FOLDER_PATH_MOVE_DESCRIPTION),

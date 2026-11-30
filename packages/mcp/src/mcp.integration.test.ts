@@ -30,6 +30,16 @@ import {
 import { createCollectorMcpServer } from "./server.js";
 import { runCollectorMcp } from "./run.js";
 
+function expectMcpItemShape(
+  value: { tags?: unknown; tag_ids?: unknown; vault_id?: unknown; collection_ids?: unknown },
+  tags: string[] = [],
+) {
+  expect(value.tags).toEqual(tags);
+  expect(value.tag_ids).toBeUndefined();
+  expect(value.vault_id).toBeUndefined();
+  expect(value.collection_ids).toBeUndefined();
+}
+
 describe("MCP endpoint parsing (#556)", () => {
   it("parses --base-url / --data-dir / --token", () => {
     expect(
@@ -166,7 +176,8 @@ describe("MCP tools over host HTTP (#556)", () => {
     const health = await mcpClient.callTool({ name: "collector_health", arguments: {} });
     expect(health.isError).toBeFalsy();
     const healthText = (health.content as { type: string; text: string }[])[0]?.text ?? "";
-    expect(healthText).toMatch(/"ok"\s*:\s*true/);
+    expect(healthText).toContain('"ok":true');
+    expect(healthText).not.toMatch(/\n/);
 
     const created = await mcpClient.callTool({
       name: "collector_create_item",
@@ -177,10 +188,35 @@ describe("MCP tools over host HTTP (#556)", () => {
       },
     });
     expect(created.isError).toBeFalsy();
-    const createdBody = JSON.parse(
-      (created.content as { text: string }[])[0]!.text,
-    ) as { id: string; title: string };
+    const createdText = (created.content as { text: string }[])[0]!.text;
+    expect(createdText).not.toMatch(/\n/);
+    const createdBody = JSON.parse(createdText) as {
+      id: string;
+      title: string;
+      content_revision: number;
+    };
     expect(createdBody.title).toBe("MCP note");
+    expectMcpItemShape(createdBody);
+
+    const waited = await mcpClient.callTool({
+      name: "collector_wait_derived",
+      arguments: {
+        itemId: createdBody.id,
+        contentRevision: createdBody.content_revision,
+        timeoutMs: 30_000,
+      },
+    });
+    expect(waited.isError).toBeFalsy();
+    const waitedBody = JSON.parse(
+      (waited.content as { text: string }[])[0]!.text,
+    ) as {
+      status: string;
+      contentRevision: number;
+      jobId?: unknown;
+    };
+    expect(["succeeded", "failed", "cancelled"]).toContain(waitedBody.status);
+    expect(waitedBody.contentRevision).toBe(createdBody.content_revision);
+    expect(waitedBody.jobId).toBeUndefined();
 
     const search = await mcpClient.callTool({
       name: "collector_search",
@@ -190,7 +226,11 @@ describe("MCP tools over host HTTP (#556)", () => {
     let searchBody = JSON.parse(
       (search.content as { text: string }[])[0]!.text,
     ) as {
-      items: { id: string; title: string; content_type: string; tag_ids: string[] }[];
+      items: {
+        id: string;
+        title: string;
+        content_type: string;
+      }[];
       total: number;
       offset: number;
     };
@@ -210,7 +250,7 @@ describe("MCP tools over host HTTP (#556)", () => {
     expect(hit).toBeDefined();
     expect(hit!.title).toBe("MCP note");
     expect(hit!.content_type).toBe("note");
-    expect(Array.isArray(hit!.tag_ids)).toBe(true);
+    expectMcpItemShape(hit!);
 
     const folder = await mcpClient.callTool({
       name: "collector_create_folder",
@@ -225,15 +265,24 @@ describe("MCP tools over host HTTP (#556)", () => {
     expect(moved.isError).toBeFalsy();
     const movedBody = JSON.parse(
       (moved.content as { text: string }[])[0]!.text,
-    ) as { ok: boolean; itemId: string; folder_path: string };
-    expect(movedBody.ok).toBe(true);
-    expect(movedBody.itemId).not.toBe(createdBody.id);
-    expect(movedBody.itemId).toMatch(/^Archive\//);
+    ) as {
+      id: string;
+      folder_path: string;
+      ok?: unknown;
+      itemId?: unknown;
+      item?: unknown;
+    };
+    expect(movedBody.id).not.toBe(createdBody.id);
+    expect(movedBody.id).toMatch(/^Archive\//);
     expect(movedBody.folder_path).toBe("Archive");
+    expectMcpItemShape(movedBody);
+    expect(movedBody.ok).toBeUndefined();
+    expect(movedBody.itemId).toBeUndefined();
+    expect(movedBody.item).toBeUndefined();
 
     const deleted = await mcpClient.callTool({
       name: "collector_delete_item",
-      arguments: { itemId: movedBody.itemId },
+      arguments: { itemId: movedBody.id },
     });
     expect(deleted.isError).toBeFalsy();
 
@@ -362,9 +411,13 @@ describe("MCP tools over host HTTP (#556)", () => {
     expect(updated.isError).toBeFalsy();
     const updatedBody = JSON.parse(
       (updated.content as { text: string }[])[0]!.text,
-    ) as { content_type: string; tag_ids: string[] };
+    ) as { content_type: string; tags: string[] };
     expect(updatedBody.content_type).toBe("article");
-    expect(updatedBody.tag_ids).toHaveLength(2);
+    expect(updatedBody.tags).toEqual(
+      expect.arrayContaining(["brand-new-mcp-tag", "triage-351"]),
+    );
+    expect(updatedBody.tags).toHaveLength(2);
+    expectMcpItemShape(updatedBody, updatedBody.tags);
 
     const got = await mcpClient.callTool({
       name: "collector_get_item",
@@ -373,9 +426,13 @@ describe("MCP tools over host HTTP (#556)", () => {
     expect(got.isError).toBeFalsy();
     const gotBody = JSON.parse(
       (got.content as { text: string }[])[0]!.text,
-    ) as { item: { content_type: string; tag_ids: string[] } };
+    ) as { item: { content_type: string; tags: string[] } };
     expect(gotBody.item.content_type).toBe("article");
-    expect(gotBody.item.tag_ids).toHaveLength(2);
+    expect(gotBody.item.tags).toEqual(
+      expect.arrayContaining(["brand-new-mcp-tag", "triage-351"]),
+    );
+    expect(gotBody.item.tags).toHaveLength(2);
+    expectMcpItemShape(gotBody.item, gotBody.item.tags);
 
     const source = await mcpClient.callTool({
       name: "collector_get_item_source",
@@ -532,8 +589,9 @@ describe("MCP tools over host HTTP (#556)", () => {
     expect(attached.isError).toBeFalsy();
     const attachedBody = JSON.parse(
       (attached.content as { text: string }[])[0]!.text,
-    ) as { id: string; filename: string };
+    ) as { id: string; filename: string; item_id?: unknown };
     expect(attachedBody.filename).toBe("dot.png");
+    expect(attachedBody.item_id).toBeUndefined();
 
     const listed = await mcpClient.callTool({
       name: "collector_list_item_media",
@@ -542,8 +600,9 @@ describe("MCP tools over host HTTP (#556)", () => {
     expect(listed.isError).toBeFalsy();
     const listedBody = JSON.parse(
       (listed.content as { text: string }[])[0]!.text,
-    ) as Array<{ id: string }>;
+    ) as Array<{ id: string; item_id?: unknown }>;
     expect(listedBody.some((m) => m.id === attachedBody.id)).toBe(true);
+    expect(listedBody.every((m) => m.item_id === undefined)).toBe(true);
 
     const replaced = await mcpClient.callTool({
       name: "collector_replace_media",
@@ -557,9 +616,10 @@ describe("MCP tools over host HTTP (#556)", () => {
     expect(replaced.isError).toBeFalsy();
     const replacedBody = JSON.parse(
       (replaced.content as { text: string }[])[0]!.text,
-    ) as { id: string; filename: string };
+    ) as { id: string; filename: string; item_id?: unknown };
     expect(replacedBody.id).toBe(attachedBody.id);
     expect(replacedBody.filename).toBe("dot2.png");
+    expect(replacedBody.item_id).toBeUndefined();
 
     const cover = await mcpClient.callTool({
       name: "collector_set_item_cover",
@@ -571,6 +631,7 @@ describe("MCP tools over host HTTP (#556)", () => {
     ) as { thumbnail: string | null };
     // Cover SoT is cover.webp on disk (#276/#279); FM thumbnail stays null.
     expect(coverBody.thumbnail ?? null).toBeNull();
+    expectMcpItemShape(coverBody);
 
     const deleted = await mcpClient.callTool({
       name: "collector_delete_media",

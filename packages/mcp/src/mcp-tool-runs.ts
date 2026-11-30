@@ -3,9 +3,9 @@
  * `COLLECTOR_MCP_TOOL_DEFS` via `satisfies` — no third name list.
  */
 
+import { SEARCH_PAGE_SIZE, type MediaWithPath } from "@collector/api";
 import type { CollectorHostServiceClient } from "@collector/client";
-import type { ContentType } from "@collector/shared";
-import { SEARCH_PAGE_SIZE } from "@collector/api";
+import type { ContentType, ItemFile, MediaFileMeta } from "@collector/shared";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { COLLECTOR_MCP_TOOL_DEFS } from "./mcp-tool-defs.js";
@@ -39,6 +39,68 @@ async function resolveMediaFileInput(args: {
   };
 }
 
+/** Agent-facing item: tag names instead of UUIDs; no vault_id / collection_ids. */
+type McpItem = Omit<ItemFile, "vault_id" | "collection_ids" | "tag_ids"> & {
+  tags: string[];
+};
+
+type McpMedia = Omit<MediaFileMeta | MediaWithPath, "item_id">;
+
+async function resolveTagNames(
+  client: CollectorHostServiceClient,
+  items: ItemFile[],
+): Promise<Map<string, string>> {
+  const needsLookup = items.some((item) => item.tag_ids.length > 0);
+  if (!needsLookup) {
+    return new Map();
+  }
+  const tags = await client.tags.listTags();
+  return new Map(tags.map((tag) => [tag.id, tag.name]));
+}
+
+function projectItem(item: ItemFile, tagNamesById: Map<string, string>): McpItem {
+  const {
+    vault_id: _vaultId,
+    collection_ids: _collectionIds,
+    tag_ids,
+    ...rest
+  } = item;
+  return {
+    ...rest,
+    tags: tag_ids.map((id) => {
+      const name = tagNamesById.get(id);
+      if (name === undefined) {
+        throw new Error(`Unknown tag id in item ${item.id}: ${id}`);
+      }
+      return name;
+    }),
+  };
+}
+
+async function projectMcpItems(
+  items: ItemFile[],
+  client: CollectorHostServiceClient,
+): Promise<McpItem[]> {
+  const tagNamesById = await resolveTagNames(client, items);
+  return items.map((item) => projectItem(item, tagNamesById));
+}
+
+async function projectMcpItem(
+  item: ItemFile,
+  client: CollectorHostServiceClient,
+): Promise<McpItem> {
+  const [projected] = await projectMcpItems([item], client);
+  if (projected === undefined) {
+    throw new Error(`Failed to project item ${item.id}`);
+  }
+  return projected;
+}
+
+function projectMcpMedia(media: MediaFileMeta | MediaWithPath): McpMedia {
+  const { item_id: _itemId, ...rest } = media;
+  return rest;
+}
+
 type ToolName = (typeof COLLECTOR_MCP_TOOL_DEFS)[number]["name"];
 
 type McpToolRun = (
@@ -53,58 +115,77 @@ type McpToolRun = (
 export const COLLECTOR_MCP_TOOL_RUNS = {
   collector_health: (_args, client) => client.health(),
 
-  collector_search: (args, client) =>
-    client.items.searchItems(args.query as string, "all"),
+  collector_search: async (args, client) => {
+    const result = await client.items.searchItems(args.query as string, "all");
+    return {
+      ...result,
+      items: await projectMcpItems(result.items, client),
+    };
+  },
 
-  collector_get_item: (args, client) =>
-    client.items.getItemById(args.itemId as string),
+  collector_get_item: async (args, client) => {
+    const result = await client.items.getItemById(args.itemId as string);
+    return {
+      item: await projectMcpItem(result.item, client),
+      content: result.content,
+    };
+  },
 
-  collector_create_item: (args, client) =>
-    client.items.createItem({
-      title: args.title as string,
-      content_type: args.content_type as ContentType,
-      ...(args.description === undefined
-        ? {}
-        : { description: args.description as string }),
-      ...(args.url === undefined ? {} : { url: args.url as string | null }),
-      ...(args.content === undefined
-        ? {}
-        : { content: args.content as string | null }),
-      ...(args.folder_path === undefined
-        ? {}
-        : { folder_path: args.folder_path as string }),
-    }),
+  collector_create_item: async (args, client) =>
+    projectMcpItem(
+      await client.items.createItem({
+        title: args.title as string,
+        content_type: args.content_type as ContentType,
+        ...(args.description === undefined
+          ? {}
+          : { description: args.description as string }),
+        ...(args.url === undefined ? {} : { url: args.url as string | null }),
+        ...(args.content === undefined
+          ? {}
+          : { content: args.content as string | null }),
+        ...(args.folder_path === undefined
+          ? {}
+          : { folder_path: args.folder_path as string }),
+      }),
+      client,
+    ),
 
-  collector_update_item: (args, client) =>
-    client.items.updateItem(args.itemId as string, {
-      ...(args.title === undefined ? {} : { title: args.title as string }),
-      ...(args.description === undefined
-        ? {}
-        : { description: args.description as string }),
-      ...(args.url === undefined ? {} : { url: args.url as string | null }),
-      ...(args.content === undefined
-        ? {}
-        : { content: args.content as string | null }),
-      ...(args.content_type === undefined
-        ? {}
-        : { content_type: args.content_type as ContentType }),
-      ...(args.tags === undefined ? {} : { tags: args.tags as string[] }),
-      ...(args.folder_path === undefined
-        ? {}
-        : { folder_path: args.folder_path as string }),
-    }),
+  collector_update_item: async (args, client) =>
+    projectMcpItem(
+      await client.items.updateItem(args.itemId as string, {
+        ...(args.title === undefined ? {} : { title: args.title as string }),
+        ...(args.description === undefined
+          ? {}
+          : { description: args.description as string }),
+        ...(args.url === undefined ? {} : { url: args.url as string | null }),
+        ...(args.content === undefined
+          ? {}
+          : { content: args.content as string | null }),
+        ...(args.content_type === undefined
+          ? {}
+          : { content_type: args.content_type as ContentType }),
+        ...(args.tags === undefined ? {} : { tags: args.tags as string[] }),
+        ...(args.folder_path === undefined
+          ? {}
+          : { folder_path: args.folder_path as string }),
+      }),
+      client,
+    ),
 
   collector_get_item_source: (args, client) =>
     client.items.getItemSource(args.itemId as string),
 
-  collector_update_item_source: (args, client) =>
-    client.items.updateItemSource(
-      args.itemId as string,
-      args.rawMarkdown as string,
+  collector_update_item_source: async (args, client) =>
+    projectMcpItem(
+      await client.items.updateItemSource(
+        args.itemId as string,
+        args.rawMarkdown as string,
+      ),
+      client,
     ),
 
-  collector_wait_derived: (args, client) =>
-    client.items.waitDerived(
+  collector_wait_derived: async (args, client) => {
+    const result = await client.items.waitDerived(
       args.itemId as string,
       args.contentRevision as number,
       {
@@ -112,7 +193,12 @@ export const COLLECTOR_MCP_TOOL_RUNS = {
           ? {}
           : { timeoutMs: args.timeoutMs as number }),
       },
-    ),
+    );
+    return {
+      status: result.status,
+      contentRevision: result.contentRevision,
+    };
+  },
 
   collector_delete_item: async (args, client) => {
     const itemId = args.itemId as string;
@@ -131,23 +217,24 @@ export const COLLECTOR_MCP_TOOL_RUNS = {
     const folderPath = args.folderPath as string;
     const sortKey = args.sortKey as string | undefined;
     const sortDir = args.sortDir as string | undefined;
+    let items: ItemFile[];
     if (sortKey === undefined && sortDir === undefined) {
-      return client.folders.listFolderItems(folderPath);
-    }
-    if (sortKey === undefined || sortDir === undefined) {
+      items = await client.folders.listFolderItems(folderPath);
+    } else if (sortKey === undefined || sortDir === undefined) {
       throw new Error(
         "collector_list_folder_items: sortKey and sortDir must be used together",
       );
-    }
-    if (sortDir !== "asc" && sortDir !== "desc") {
+    } else if (sortDir !== "asc" && sortDir !== "desc") {
       throw new Error(
         "collector_list_folder_items: sortDir must be asc or desc",
       );
+    } else {
+      items = await client.folders.listFolderItems(folderPath, {
+        key: sortKey,
+        dir: sortDir,
+      });
     }
-    return client.folders.listFolderItems(folderPath, {
-      key: sortKey,
-      dir: sortDir,
-    });
+    return projectMcpItems(items, client);
   },
 
   collector_rename_folder: async (args, client) => {
@@ -172,21 +259,19 @@ export const COLLECTOR_MCP_TOOL_RUNS = {
     return { ok: true, deleted: folderPath };
   },
 
-  collector_move_item: async (args, client) => {
-    const moved = await client.folders.moveItemToFolderPath(
-      args.itemId as string,
-      args.folderPath as string,
-    );
-    return {
-      ok: true,
-      itemId: moved.id,
-      folder_path: moved.folder_path,
-      item: moved,
-    };
-  },
+  collector_move_item: async (args, client) =>
+    projectMcpItem(
+      await client.folders.moveItemToFolderPath(
+        args.itemId as string,
+        args.folderPath as string,
+      ),
+      client,
+    ),
 
-  collector_list_item_media: (args, client) =>
-    client.media.listItemMedia(args.itemId as string),
+  collector_list_item_media: async (args, client) => {
+    const media = await client.media.listItemMedia(args.itemId as string);
+    return media.map(projectMcpMedia);
+  },
 
   collector_attach_media: async (args, client) => {
     const file = await resolveMediaFileInput({
@@ -198,7 +283,13 @@ export const COLLECTOR_MCP_TOOL_RUNS = {
       args.itemId as string,
       [file],
     );
-    return attached[0] ?? attached;
+    const first = attached[0];
+    if (first === undefined) {
+      throw new Error(
+        `collector_attach_media: host returned no media for ${args.itemId as string}`,
+      );
+    }
+    return projectMcpMedia(first);
   },
 
   collector_replace_media: async (args, client) => {
@@ -207,10 +298,12 @@ export const COLLECTOR_MCP_TOOL_RUNS = {
       dataBase64: args.dataBase64 as string | undefined,
       sourcePath: args.sourcePath as string | undefined,
     });
-    return client.media.replaceItemMedia(
-      args.itemId as string,
-      args.mediaId as string,
-      file,
+    return projectMcpMedia(
+      await client.media.replaceItemMedia(
+        args.itemId as string,
+        args.mediaId as string,
+        file,
+      ),
     );
   },
 
@@ -220,10 +313,13 @@ export const COLLECTOR_MCP_TOOL_RUNS = {
     return { ok: true, deleted: mediaId };
   },
 
-  collector_set_item_cover: (args, client) =>
-    client.media.setItemCoverFromMedia(
-      args.itemId as string,
-      args.mediaId as string,
+  collector_set_item_cover: async (args, client) =>
+    projectMcpItem(
+      await client.media.setItemCoverFromMedia(
+        args.itemId as string,
+        args.mediaId as string,
+      ),
+      client,
     ),
 
   collector_discover_extract_candidates: (args, client) =>
