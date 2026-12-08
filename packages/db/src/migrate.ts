@@ -49,20 +49,16 @@ async function recordMigration(db: SqlExecutor, version: number): Promise<void> 
   );
 }
 
-const INDEX_IF_NOT_EXISTS_RE =
-  /^CREATE\s+(UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\b/i;
-
 /**
- * Re-apply idempotent CREATE INDEX IF NOT EXISTS from the current schema so
- * existing DBs at schema version 1 pick up indexes added to 001_initial
- * without wiping disposable collector.db.
+ * Indexes added to 001_initial after v1 already shipped. Apply without a
+ * schema version bump. Do **not** re-run every index from 001 — a legacy or
+ * broken `items` table (missing columns) must still open so ensureHealthy can
+ * rebuild (#162).
  */
 export async function ensureIndexSchemaIndexes(db: SqlMigrator): Promise<void> {
-  for (const statement of splitSqlMigration(MIGRATION_001)) {
-    if (INDEX_IF_NOT_EXISTS_RE.test(statement)) {
-      await db.execute(statement);
-    }
-  }
+  await db.execute(
+    "CREATE INDEX IF NOT EXISTS idx_items_vault_id ON items(vault_id, id)",
+  );
 }
 
 export async function runMigrations(db: SqlMigrator): Promise<number[]> {
