@@ -39,7 +39,9 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: lts/*
+          # Pin to Node 22: bundled host + better-sqlite3 native build.
+          # `lts/*` floated to Node 26 and broke npm ci (better-sqlite3 rebuild).
+          node-version: "22"
           cache: npm
 
       - name: Install Rust stable
