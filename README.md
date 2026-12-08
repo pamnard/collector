@@ -6,7 +6,7 @@ Offline-first vault for saving and organizing content — articles, images, vide
 
 ## Status
 
-Product path (`v0.1.38`): vault CRUD, markdown items with YAML frontmatter, folder collections, tags, FTS search, grid/table UI, item detail (including raw markdown source edit), host-served media, MCP/CLI as thin clients of the living host, and GitHub Releases installers with in-app updates.
+Product path (`v0.1.39`): vault CRUD, markdown items with YAML frontmatter, folder collections, tags, FTS search, grid/table UI, item detail (including raw markdown source edit), host-served media, MCP/CLI as thin clients of the living host, and GitHub Releases installers with in-app updates.
 
 Installers: [GitHub Releases](https://github.com/pamnard/collector/releases/latest).
 
