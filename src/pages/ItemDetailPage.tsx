@@ -123,13 +123,16 @@ export function ItemDetailPage() {
         return;
       }
       setIsRenaming(true);
-      const updated = await renameItemTitle(alerts, item.id, nextTitle);
-      setIsRenaming(false);
-      if (updated === undefined) {
-        return;
+      try {
+        const updated = await renameItemTitle(alerts, item.id, nextTitle);
+        if (updated === undefined) {
+          return;
+        }
+        setRenameOpen(false);
+        handleItemUpdated();
+      } finally {
+        setIsRenaming(false);
       }
-      setRenameOpen(false);
-      handleItemUpdated();
     },
     [alerts, handleItemUpdated, item, setRenameOpen],
   );

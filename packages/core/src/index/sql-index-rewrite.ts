@@ -1,8 +1,8 @@
 import type { ItemIdRewriteMapping } from "../adapters/types.js";
 import {
-  rewriteItemEmbeddingId,
   rewriteItemEmbeddingIds,
 } from "../embeddings/embedding-store.js";
+import { rebuildAllFolderCentroids } from "../embeddings/folder-centroid-store.js";
 import {
   INDEX_SYNC_WRITE_BATCH,
   INDEX_SYNC_YIELD_MS,
@@ -265,24 +265,32 @@ export async function rewriteOneItemId(
     );
   }
 
-  await rewriteItemEmbeddingId(selector, oldId, newId);
+  const modelIds = await rewriteItemEmbeddingIds(selector, [
+    { oldId, newId },
+  ]);
 
   await rewriteItemEdgeIds(selector, new Map([[oldId, newId]]));
 
   await selector.execute("DELETE FROM items WHERE id = ?", [oldId]);
+
+  for (const modelId of modelIds) {
+    await rebuildAllFolderCentroids(selector, modelId);
+  }
 }
 
 /**
  * Batch PK rewrite for a disjoint id set (folder rename). Same connection
  * constraints as rewriteOneItemId: no multi-statement BEGIN/COMMIT (#49/#77).
+ * Returns model ids that still need a deferred centroid rebuild (disjoint path).
+ * Overlapping path rebuilds inside rewriteOneItemId and returns [].
  */
 async function rewriteItemIdsChunk(
   selector: SqlIndexSelector,
   mappings: ItemIdRewriteMapping[],
-): Promise<void> {
+): Promise<string[]> {
   const active = mappings.filter((mapping) => mapping.oldId !== mapping.newId);
   if (active.length === 0) {
-    return;
+    return [];
   }
 
   if (mappingsHaveOverlappingIds(active)) {
@@ -291,7 +299,7 @@ async function rewriteItemIdsChunk(
     for (const mapping of active) {
       await rewriteOneItemId(selector, mapping);
     }
-    return;
+    return [];
   }
 
   const oldIds = active.map((mapping) => mapping.oldId);
@@ -498,7 +506,7 @@ async function rewriteItemIdsChunk(
     }
   }
 
-  await rewriteItemEmbeddingIds(
+  const modelIds = await rewriteItemEmbeddingIds(
     selector,
     active.map((mapping) => ({
       oldId: mapping.oldId,
@@ -515,6 +523,8 @@ async function rewriteItemIdsChunk(
     `DELETE FROM items WHERE id IN (${sqlInPlaceholders(oldIds.length)})`,
     oldIds,
   );
+
+  return modelIds;
 }
 
 export async function rewriteItemIds(
@@ -525,11 +535,19 @@ export async function rewriteItemIds(
     return;
   }
 
+  const touchedModels = new Set<string>();
   for (let offset = 0; offset < mappings.length; offset += INDEX_SYNC_WRITE_BATCH) {
     const chunk = mappings.slice(offset, offset + INDEX_SYNC_WRITE_BATCH);
-    await rewriteItemIdsChunk(selector, chunk);
+    const modelIds = await rewriteItemIdsChunk(selector, chunk);
+    for (const modelId of modelIds) {
+      touchedModels.add(modelId);
+    }
     if (offset + chunk.length < mappings.length) {
       await yieldToEventLoop(INDEX_SYNC_YIELD_MS);
     }
+  }
+
+  for (const modelId of touchedModels) {
+    await rebuildAllFolderCentroids(selector, modelId);
   }
 }

@@ -76,6 +76,7 @@ describe("reindexVaultBatch job (#632 / #640)", () => {
       getContext: () => ctx as never,
       onItemsSynced,
       onWatchApplied,
+      runExclusiveVaultMutation: (fn) => fn(),
     });
   }
 

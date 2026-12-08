@@ -43,6 +43,7 @@ export interface DomainServicesDeps {
       },
     ) => () => void;
   };
+  runExclusiveVaultMutation: <T>(fn: () => Promise<T>) => Promise<T>;
   vaultPresentationChanged: ReturnType<typeof createVaultPresentationChangedStore>;
   requireJobs: () => JobQueue;
   jobPermanentFailure: ReturnType<typeof createJobPermanentFailureStore>;
@@ -126,6 +127,7 @@ export function createDomainServices(deps: DomainServicesDeps): DomainServices {
     getContext: deps.getContext,
     kickoffVaultIndexSync: deps.vaultSync.kickoffVaultIndexSync,
     addVaultSyncListener: deps.vaultSync.addVaultSyncListener,
+    runExclusiveVaultMutation: deps.runExclusiveVaultMutation,
     onVaultPresentationChanged: (payload) =>
       deps.vaultPresentationChanged.notify(payload),
   });

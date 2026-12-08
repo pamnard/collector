@@ -4,10 +4,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   SqlVaultIndexStore,
+  createAsyncQueue,
   createVault,
   deleteItem,
   joinSegments,
   readItemFile,
+  reconcileIndexFolderPrefixFromFilesystem,
+  syncIndexItemsFromFilesystem,
   upsertItem,
   writeItemRawMarkdown,
   type VaultContext,
@@ -83,6 +86,7 @@ describe("createTagsFoldersService", () => {
       getContext: () => args.ctx,
       kickoffVaultIndexSync: kickoff,
       addVaultSyncListener: () => () => {},
+      runExclusiveVaultMutation: (fn) => fn(),
       onVaultPresentationChanged,
     });
     return { service, kickoff, onVaultPresentationChanged };
@@ -385,5 +389,145 @@ describe("createTagsFoldersService", () => {
     expect(kickoff).not.toHaveBeenCalled();
     expect(onVaultPresentationChanged).not.toHaveBeenCalled();
     expect(await fs.exists(joinSegments(path, "A/B"))).toBe(true);
+  });
+
+  it("serializes renameFolder against parallel folder prefix reindex", async () => {
+    const { ctx, meta, path } = await openVault();
+    const mutationQueue = createAsyncQueue();
+    const runExclusiveVaultMutation = <T>(fn: () => Promise<T>): Promise<T> =>
+      mutationQueue.enqueue(fn);
+    const kickoff = vi.fn();
+    const service = createTagsFoldersService({
+      resolveActiveVault: async () => ({ vault: meta, path }),
+      getContext: () => ctx,
+      kickoffVaultIndexSync: kickoff,
+      addVaultSyncListener: () => () => {},
+      runExclusiveVaultMutation,
+    });
+
+    await service.createFolder("RaceFrom");
+    const timestamp = new Date().toISOString();
+    const itemCount = 40;
+    const oldIds: string[] = [];
+    for (let i = 0; i < itemCount; i += 1) {
+      const itemId = `RaceFrom/${crypto.randomUUID()}.md`;
+      oldIds.push(itemId);
+      await upsertItem(ctx, path, meta.id, {
+        item: {
+          id: itemId,
+          vault_id: meta.id,
+          title: `Note ${i}`,
+          description: "",
+          content_type: "note",
+          source_type: "manual",
+          metadata: {},
+          properties: {},
+          tag_ids: [],
+          collection_ids: [],
+          folder_path: "RaceFrom",
+          content_revision: 1,
+          word_count: 0,
+          character_count: 0,
+          created_at: timestamp,
+          updated_at: timestamp,
+        },
+        content: `body ${i}`,
+      });
+    }
+
+    const renamePromise = service.renameFolder("RaceFrom", "RaceTo");
+    const reindexPromise = runExclusiveVaultMutation(async () => {
+      const oldReport = await reconcileIndexFolderPrefixFromFilesystem(
+        ctx,
+        path,
+        meta.id,
+        "RaceFrom",
+      );
+      expect(oldReport.errors).toEqual([]);
+      const newReport = await reconcileIndexFolderPrefixFromFilesystem(
+        ctx,
+        path,
+        meta.id,
+        "RaceTo",
+      );
+      expect(newReport.errors).toEqual([]);
+      const newIds = oldIds.map((id) => id.replace("RaceFrom/", "RaceTo/"));
+      const syncReport = await syncIndexItemsFromFilesystem(
+        ctx,
+        path,
+        meta.id,
+        [...oldIds, ...newIds],
+      );
+      expect(syncReport.errors).toEqual([]);
+    });
+
+    await expect(Promise.all([renamePromise, reindexPromise])).resolves.toEqual(
+      ["RaceTo", undefined],
+    );
+
+    const listed = await ctx.index.listItemIdsByFolderPrefix(meta.id, "RaceTo");
+    expect(listed).toHaveLength(itemCount);
+    expect(
+      await ctx.index.listItemIdsByFolderPrefix(meta.id, "RaceFrom"),
+    ).toEqual([]);
+    expect(await fs.exists(joinSegments(path, "RaceFrom"))).toBe(false);
+    expect(await fs.exists(joinSegments(path, "RaceTo"))).toBe(true);
+  });
+
+  it("runs concurrent renameFolder calls serially without UNIQUE races", async () => {
+    const { ctx, meta, path } = await openVault();
+    const mutationQueue = createAsyncQueue();
+    const service = createTagsFoldersService({
+      resolveActiveVault: async () => ({ vault: meta, path }),
+      getContext: () => ctx,
+      kickoffVaultIndexSync: vi.fn(),
+      addVaultSyncListener: () => () => {},
+      runExclusiveVaultMutation: (fn) => mutationQueue.enqueue(fn),
+    });
+
+    await service.createFolder("DupFrom");
+    const timestamp = new Date().toISOString();
+    for (let i = 0; i < 40; i += 1) {
+      await upsertItem(ctx, path, meta.id, {
+        item: {
+          id: `DupFrom/${crypto.randomUUID()}.md`,
+          vault_id: meta.id,
+          title: `Note ${i}`,
+          description: "",
+          content_type: "note",
+          source_type: "manual",
+          metadata: {},
+          properties: {},
+          tag_ids: [],
+          collection_ids: [],
+          folder_path: "DupFrom",
+          content_revision: 1,
+          word_count: 0,
+          character_count: 0,
+          created_at: timestamp,
+          updated_at: timestamp,
+        },
+        content: `body ${i}`,
+      });
+    }
+
+    const settled = await Promise.allSettled([
+      service.renameFolder("DupFrom", "DupTo"),
+      service.renameFolder("DupFrom", "DupTo"),
+    ]);
+
+    const fulfilled = settled.filter((row) => row.status === "fulfilled");
+    const rejected = settled.filter((row) => row.status === "rejected");
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((fulfilled[0] as PromiseFulfilledResult<string>).value).toBe(
+      "DupTo",
+    );
+    const reason = (rejected[0] as PromiseRejectedResult).reason;
+    expect(String(reason)).toMatch(/Folder not found|already exists/i);
+    expect(String(reason)).not.toMatch(/UNIQUE/i);
+    expect(
+      await ctx.index.listItemIdsByFolderPrefix(meta.id, "DupTo"),
+    ).toHaveLength(40);
   });
 });

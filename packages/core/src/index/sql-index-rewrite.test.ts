@@ -7,6 +7,10 @@ import {
   getItemEmbedding,
   putItemEmbedding,
 } from "../embeddings/embedding-store.js";
+import {
+  getFolderCentroid,
+  rebuildAllFolderCentroids,
+} from "../embeddings/folder-centroid-store.js";
 import { createId } from "../util/ids.js";
 import { upsertItem } from "../vault/item-operations.js";
 import { seedTagFromDocumentWritePath } from "../testing/seed-tag.js";
@@ -383,5 +387,66 @@ describe("rewriteItemIds", () => {
         [idB],
       ),
     ).toEqual([]);
+  });
+
+  it("rebuilds folder centroids once after multi-chunk folder rewrite", async () => {
+    const { db, index, ctx, vault } = await suite.openVaultIndex(
+      "collector-rewrite-centroid-once-",
+    );
+    const { meta, path } = vault;
+    const timestamp = new Date().toISOString();
+    // INDEX_SYNC_WRITE_BATCH is 32 — force at least two rewrite chunks.
+    const itemCount = 40;
+
+    const mappings = Array.from({ length: itemCount }, () => {
+      const oldId = `Old/${createId()}.md`;
+      return {
+        oldId,
+        newId: oldId.replace("Old/", "New/"),
+        folderPath: "New",
+      };
+    });
+
+    for (const [i, mapping] of mappings.entries()) {
+      await upsertItem(ctx, path, meta.id, {
+        item: noteItemFields(meta.id, mapping.oldId, {
+          folder_path: "Old",
+          created_at: timestamp,
+          updated_at: timestamp,
+        }),
+        content: `body-${i}`,
+      });
+      const vector = new Float32Array(EMBEDDING_DIMS);
+      vector[0] = 1;
+      await putItemEmbedding(db, {
+        itemId: mapping.oldId,
+        modelId: EMBEDDING_MODEL_ID,
+        contentRevision: 1,
+        inputFingerprint: `fp-${mapping.oldId}`,
+        vector,
+        updatedAt: timestamp,
+      });
+    }
+
+    await rebuildAllFolderCentroids(db, EMBEDDING_MODEL_ID);
+    expect(
+      (await getFolderCentroid(db, "Old", EMBEDDING_MODEL_ID))?.itemCount,
+    ).toBe(itemCount);
+
+    const executeSpy = vi.spyOn(db, "execute");
+    await index.rewriteItemIds(mappings);
+    const centroidWipeCalls = executeSpy.mock.calls.filter(
+      ([sql]) =>
+        typeof sql === "string" &&
+        sql.includes("DELETE FROM folder_centroids WHERE model_id"),
+    );
+    executeSpy.mockRestore();
+
+    // One deferred rebuildAllFolderCentroids after all chunks — not one per chunk.
+    expect(centroidWipeCalls).toHaveLength(1);
+    expect(await getFolderCentroid(db, "Old", EMBEDDING_MODEL_ID)).toBeNull();
+    expect(
+      (await getFolderCentroid(db, "New", EMBEDDING_MODEL_ID))?.itemCount,
+    ).toBe(itemCount);
   });
 });
