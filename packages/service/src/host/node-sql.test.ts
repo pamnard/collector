@@ -2,11 +2,15 @@
  * Worker-backed NodeSqliteExecutor (#749): proxy API + event-loop isolation.
  */
 
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { NodeSqliteExecutor } from "./node-sql.js";
+import {
+  NodeSqliteExecutor,
+  resolveNodeSqlWorkerPath,
+} from "./node-sql.js";
 
 const dirs: string[] = [];
 
@@ -177,5 +181,35 @@ describe("NodeSqliteExecutor (worker-backed)", () => {
     expect(() => {
       worker.emit("message", { id: 999_999, ok: true, result: null });
     }).not.toThrow();
+  });
+});
+
+describe("resolveNodeSqlWorkerPath (packaged CJS)", () => {
+  it("resolves via import.meta.url when the worker sits next to the module", () => {
+    const dir = mkdtempSync(join(tmpdir(), "collector-sql-worker-meta-"));
+    dirs.push(dir);
+    const workerPath = join(dir, "node-sql-worker.mjs");
+    writeFileSync(workerPath, "export {};\n");
+    expect(
+      resolveNodeSqlWorkerPath({
+        metaUrl: pathToFileURL(join(dir, "node-sql.js")).href,
+        execPath: "/nonexistent/bin/node",
+      }),
+    ).toBe(workerPath);
+  });
+
+  it("falls back to argv[1] when import.meta.url is missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "collector-sql-worker-argv-"));
+    dirs.push(dir);
+    const workerPath = join(dir, "node-sql-worker.mjs");
+    writeFileSync(workerPath, "export {};\n");
+    const cliPath = join(dir, "cli.js");
+    writeFileSync(cliPath, "");
+    expect(
+      resolveNodeSqlWorkerPath({
+        argv1: cliPath,
+        execPath: "/nonexistent/bin/node",
+      }),
+    ).toBe(workerPath);
   });
 });

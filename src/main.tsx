@@ -8,7 +8,6 @@ import "./index.css";
 import { StartupErrorScreen } from "./components/startup/StartupErrorScreen";
 import { setupStartupSmokeCapture } from "./startup-smoke-capture";
 import { initDashboardPerfFromLocation } from "./lib/dashboard-perf";
-import { installDevMockCollectorService } from "./services/collector-client";
 import { bootstrapServiceModeCutover } from "./services/service-mode-bootstrap";
 
 function formatBootstrapError(error: unknown): string {
@@ -22,10 +21,7 @@ async function main(): Promise<void> {
   initDashboardPerfFromLocation();
   await setupStartupSmokeCapture();
   try {
-    const cutover = await bootstrapServiceModeCutover();
-    if (cutover === "web") {
-      installDevMockCollectorService();
-    }
+    await bootstrapServiceModeCutover();
   } catch (error) {
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <React.StrictMode>

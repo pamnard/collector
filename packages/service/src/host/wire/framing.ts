@@ -97,7 +97,7 @@ export class HostWireFrameReader {
   push(chunk: Buffer): HostWireMessage[] {
     this.buffer = this.buffer.length
       ? Buffer.concat([this.buffer, chunk])
-      : chunk;
+      : Buffer.from(chunk);
     const messages: HostWireMessage[] = [];
 
     while (this.buffer.length >= 4) {

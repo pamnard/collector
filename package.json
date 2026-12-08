@@ -8,7 +8,6 @@
   ],
   "scripts": {
     "dev": "vite",
-    "dev:host": "node scripts/dev-host-ui.mjs",
     "build:packages": "npm run build --workspace @collector/shared && npm run build --workspace @collector/api && npm run build --workspace @collector/db && npm run build --workspace @collector/core && npm run build --workspace @collector/service && npm run build --workspace @collector/client && npm run build --workspace @collector/cli && npm run build --workspace @collector/mcp",
     "build": "npm run build:packages && tsc && vite build",
     "preview": "vite preview",
@@ -21,10 +20,11 @@
     "test:large-empty-index": "npm run build:packages && node scripts/large-vault-empty-index-smoke.mjs",
     "test:service-host": "npm run build:packages && node scripts/service-host-health-smoke.mjs",
     "test:service-host-lifecycle": "npm run build:packages && node scripts/service-host-lifecycle-smoke.mjs",
-    "test:web-console": "node scripts/web-console-smoke.mjs",
     "test:dashboard-perf": "node scripts/dashboard-perf-smoke.mjs",
+    "prepare:service-host": "bash scripts/prepare-service-host-resources.sh",
     "verify:release": "bash scripts/verify-release.sh",
-    "prepare:release-bundle": "bash scripts/prepare-release-bundle.sh"
+    "tauri": "tauri",
+    "tauri:dev": "bash scripts/tauri-dev.sh"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
@@ -45,6 +45,11 @@
     "@mermaid-js/layout-elk": "^0.2.3",
     "@tanstack/react-table": "^8.21.3",
     "@tanstack/react-virtual": "^3.14.6",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "github-slugger": "^2.0.0",
@@ -75,6 +80,7 @@
   "devDependencies": {
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.3",
+    "@tauri-apps/cli": "^2.13.0",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",

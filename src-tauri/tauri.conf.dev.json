@@ -1,0 +1,16 @@
+{
+  "identifier": "com.collector.app.dev",
+  "productName": "Collector Dev",
+  "bundle": {
+    "resources": []
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Collector Dev",
+        "dragDropEnabled": false
+      }
+    ]
+  }
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { getName } from "@tauri-apps/api/app";
 import type { VaultMeta } from "@collector/shared";
 import {
   useAlerts,
@@ -29,18 +30,19 @@ export function SettingsGeneralSection() {
   const [isSavingVault, setIsSavingVault] = useState(false);
 
   const loadSettings = useCallback(async () => {
-    const [directory, loadedVaults, activeVault, preferencesDir] =
+    const [directory, loadedVaults, activeVault, preferencesDir, name] =
       await Promise.all([
         getCollectorService().boot.getDataDirectory(),
         getCollectorService().vaults.listVaults(),
         getCollectorService().vaults.getActiveVaultMeta(),
         getCollectorService().settings.getAppConfigDirectory(),
+        getName(),
       ]);
     setDataDir(directory);
     setConfigDir(preferencesDir);
     setVaults(loadedVaults);
     setActiveVaultId(activeVault.id);
-    setAppName("Collector");
+    setAppName(name);
   }, []);
 
   useEffect(() => {

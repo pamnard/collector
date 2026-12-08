@@ -84,7 +84,6 @@ describe("startServiceHost", () => {
         port: host.port,
         baseUrl: host.baseUrl,
         wsEventsUrl: host.wsEventsUrl,
-        uiDir: null,
         dataDir: host.layout.dataDir,
         configDir: host.layout.configDir,
         indexDbPath: host.layout.indexDbPath,
@@ -95,5 +94,48 @@ describe("startServiceHost", () => {
     }
     expect(existsSync(defaultServiceHostBaseUrlPath(dataDir))).toBe(false);
     expect(existsSync(defaultServiceHostTokenPath(dataDir))).toBe(false);
+  });
+
+  it("POST /api/shutdown requires Bearer and closes the host", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "collector-service-shutdown-"));
+    dirs.push(dataDir);
+
+    let shutdownCalls = 0;
+    const host = await startServiceHost({
+      dataDir,
+      port: 0,
+      onShutdownRequest: () => {
+        shutdownCalls += 1;
+      },
+    });
+    const token = readFileSync(
+      defaultServiceHostTokenPath(dataDir),
+      "utf8",
+    ).trim();
+
+    const unauthorized = await fetch(`${host.baseUrl}/api/shutdown`, {
+      method: "POST",
+    });
+    expect(unauthorized.status).toBe(401);
+
+    const ok = await fetch(`${host.baseUrl}/api/shutdown`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ ok: true, shuttingDown: true });
+
+    const deadline = Date.now() + 5000;
+    while (
+      Date.now() < deadline &&
+      (existsSync(defaultServiceHostTokenPath(dataDir)) || shutdownCalls === 0)
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(shutdownCalls).toBe(1);
+    expect(existsSync(defaultServiceHostTokenPath(dataDir))).toBe(false);
+    expect(existsSync(defaultServiceHostBaseUrlPath(dataDir))).toBe(false);
+
+    await expect(fetch(`${host.baseUrl}/ping`)).rejects.toThrow();
   });
 });

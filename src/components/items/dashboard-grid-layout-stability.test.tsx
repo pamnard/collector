@@ -80,7 +80,7 @@ function stubItem(id: string, title = id): ItemFile {
     created_at: "2026-01-01T00:00:00.000Z",
     updated_at: "2026-01-01T00:00:00.000Z",
     thumbnail: "cover.webp",
-  } as ItemFile;
+  } as unknown as ItemFile;
 }
 
 function itemsFromSpecs(specs: typeof FOLDER_A_SPECS): ItemFile[] {

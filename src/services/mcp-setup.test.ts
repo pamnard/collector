@@ -1,4 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const isTauri = vi.fn(() => false);
+const invoke = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => isTauri(),
+  invoke: (...args: unknown[]) => invoke(...args),
+}));
 
 import {
   buildMcpClientConfigJson,
@@ -54,7 +61,23 @@ describe("buildMcpClientConfigJson", () => {
 });
 
 describe("getMcpStdioCommand", () => {
-  it("returns null in browser UI (#555)", async () => {
+  beforeEach(() => {
+    isTauri.mockReset();
+    invoke.mockReset();
+    isTauri.mockReturnValue(false);
+  });
+
+  it("returns null outside Tauri", async () => {
     await expect(getMcpStdioCommand()).resolves.toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("invokes get_mcp_stdio_command inside Tauri", async () => {
+    isTauri.mockReturnValue(true);
+    invoke.mockResolvedValue("/opt/Collector/collector-service-host/collector-mcp");
+    await expect(getMcpStdioCommand()).resolves.toBe(
+      "/opt/Collector/collector-service-host/collector-mcp",
+    );
+    expect(invoke).toHaveBeenCalledWith("get_mcp_stdio_command");
   });
 });

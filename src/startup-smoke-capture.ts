@@ -1,7 +1,9 @@
 /**
- * Startup smoke capture (#555).
- * Without Tauri FS, smoke mode is inactive — handlers still attach for console.
+ * Startup smoke capture for packaged release smoke.
+ * Rust `smoke_mark_ready` writes a marker only when COLLECTOR_SMOKE_DIR is set.
  */
+
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 const lines: string[] = [];
 let active = false;
@@ -50,17 +52,22 @@ export function isStartupSmokeActive(): boolean {
   return active;
 }
 
-/** No-op without Tauri smoke flag files (#555). */
-export async function markSmokeUiReady(_detail: {
+export async function markSmokeUiReady(detail: {
   width: number;
   height: number;
   selector: string;
 }): Promise<void> {
-  return;
+  if (!active || !isTauri()) {
+    return;
+  }
+  await invoke("smoke_mark_ready", {
+    detail: JSON.stringify(detail),
+  });
 }
 
 export async function setupStartupSmokeCapture(): Promise<void> {
   attachGlobalHandlers();
-  active = false;
   lines.length = 0;
+  // Always try the smoke command in Tauri; Rust no-ops without COLLECTOR_SMOKE_DIR.
+  active = isTauri();
 }

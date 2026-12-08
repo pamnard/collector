@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Build a self-contained Node domain host tree for release packaging (#555).
-# Output: dist/collector-release/collector-service-host/
+# Build a self-contained Node domain host tree for Tauri packaging.
+# Output: src-tauri/resources/collector-service-host/
 #   {cli.js, collector-cli.js, collector-mcp.js, wrappers, node, node_modules/…}
-# User-facing CLI/MCP (#258) reuse the same bundled Node.
+# User-facing CLI/MCP reuse the same bundled Node.
 #
 # ABI: better-sqlite3 is rebuilt against the *bundled* Node + matching headers
 # (not the system Node used for the rest of the monorepo).
@@ -21,7 +21,7 @@ FFMPEG_STATIC_VERSION="${COLLECTOR_FFMPEG_STATIC_VERSION:-5.3.0}"
 # Standalone yt-dlp for YouTube extract (#317). Override to pin.
 YT_DLP_VERSION="${COLLECTOR_YT_DLP_VERSION:-2026.08.19}"
 
-HOST_OUT="${COLLECTOR_HOST_OUT:-$ROOT/dist/collector-release/collector-service-host}"
+HOST_OUT="${COLLECTOR_HOST_OUT:-$ROOT/src-tauri/resources/collector-service-host}"
 CACHE_ROOT="${COLLECTOR_NODE_CACHE:-$ROOT/.cache/collector-node/node-v${NODE_VERSION}}"
 ESBUILD="$ROOT/node_modules/esbuild/bin/esbuild"
 
@@ -167,16 +167,36 @@ fi
 rm -rf "$HOST_OUT"
 mkdir -p "$HOST_OUT/node_modules"
 
+# Native .node addons and onnxruntime stay outside the CJS bundle (loaded at runtime).
+# Banner polyfills import.meta.url for packages that still read it at runtime (#441).
+ESBUILD_BANNER='var import_meta_url = require("url").pathToFileURL(__filename).href;'
+ESBUILD_EXTERNALS=(
+  --external:better-sqlite3
+  --external:sharp
+  --external:@napi-rs/keyring
+  --external:onnxruntime-node
+  --external:playwright
+  --external:playwright-core
+  --external:*.node
+  --banner:js="${ESBUILD_BANNER}"
+  --define:import.meta.url=import_meta_url
+)
+
 echo "==> esbuild domain host → $HOST_OUT/cli.js"
 "$ESBUILD" "$HOST_CLI_SRC" \
   --bundle \
   --platform=node \
   --format=cjs \
   --packages=bundle \
-  --external:better-sqlite3 \
-  --external:sharp \
-  --external:@napi-rs/keyring \
+  "${ESBUILD_EXTERNALS[@]}" \
   --outfile="$HOST_OUT/cli.js"
+
+WORKER_SRC="$ROOT/packages/service/dist/host/node-sql-worker.mjs"
+if [[ ! -f "$WORKER_SRC" ]]; then
+  echo "FAIL: missing SQLite worker at $WORKER_SRC" >&2
+  exit 1
+fi
+cp -f "$WORKER_SRC" "$HOST_OUT/node-sql-worker.mjs"
 
 echo "==> esbuild user CLI + MCP (#258) → $HOST_OUT/collector-{cli,mcp}.js"
 "$ESBUILD" "$USER_CLI_SRC" \
@@ -184,18 +204,14 @@ echo "==> esbuild user CLI + MCP (#258) → $HOST_OUT/collector-{cli,mcp}.js"
   --platform=node \
   --format=cjs \
   --packages=bundle \
-  --external:better-sqlite3 \
-  --external:sharp \
-  --external:@napi-rs/keyring \
+  "${ESBUILD_EXTERNALS[@]}" \
   --outfile="$HOST_OUT/collector-cli.js"
 "$ESBUILD" "$MCP_SRC" \
   --bundle \
   --platform=node \
   --format=cjs \
   --packages=bundle \
-  --external:better-sqlite3 \
-  --external:sharp \
-  --external:@napi-rs/keyring \
+  "${ESBUILD_EXTERNALS[@]}" \
   --outfile="$HOST_OUT/collector-mcp.js"
 
 # Thin wrappers: invoke bundled Node + JS (always ship unix + .cmd).
@@ -320,6 +336,40 @@ rm -rf "$REBUILD_DIR/node_modules/better-sqlite3/deps" \
 rm -rf "$HOST_OUT/node_modules"
 cp -a "$REBUILD_DIR/node_modules" "$HOST_OUT/node_modules"
 
+echo "==> ship onnxruntime-node for embeddings (#413), pruned to ${PLATFORM_ARCH}"
+ONNX_SRC="$ROOT/node_modules/onnxruntime-node"
+ONNX_COMMON_SRC="$ROOT/node_modules/onnxruntime-common"
+if [[ ! -d "$ONNX_SRC" ]]; then
+  echo "FAIL: onnxruntime-node missing at $ONNX_SRC (npm install)" >&2
+  exit 1
+fi
+if [[ ! -d "$ONNX_COMMON_SRC" ]]; then
+  echo "FAIL: onnxruntime-common missing at $ONNX_COMMON_SRC (npm install)" >&2
+  exit 1
+fi
+rm -rf "$HOST_OUT/node_modules/onnxruntime-node" "$HOST_OUT/node_modules/onnxruntime-common"
+cp -a "$ONNX_SRC" "$HOST_OUT/node_modules/onnxruntime-node"
+cp -a "$ONNX_COMMON_SRC" "$HOST_OUT/node_modules/onnxruntime-common"
+# Drop foreign ABI trees and GPU provider blobs (CPU host only).
+case "$PLATFORM_ARCH" in
+  linux-x64) ONNX_KEEP="linux/x64" ;;
+  linux-arm64) ONNX_KEEP="linux/arm64" ;;
+  darwin-x64) ONNX_KEEP="darwin/x64" ;;
+  darwin-arm64) ONNX_KEEP="darwin/arm64" ;;
+  win-x64) ONNX_KEEP="win32/x64" ;;
+  win-arm64) ONNX_KEEP="win32/arm64" ;;
+  *)
+    echo "FAIL: no onnxruntime prune mapping for $PLATFORM_ARCH" >&2
+    exit 1
+    ;;
+esac
+ONNX_NAPI="$HOST_OUT/node_modules/onnxruntime-node/bin/napi-v6"
+if [[ -d "$ONNX_NAPI" ]]; then
+  find "$ONNX_NAPI" -mindepth 2 -maxdepth 2 -type d ! -path "$ONNX_NAPI/$ONNX_KEEP" -exec rm -rf {} +
+  find "$ONNX_NAPI" -mindepth 1 -maxdepth 1 -type d ! -name "$(dirname "$ONNX_KEEP")" -exec rm -rf {} +
+  find "$ONNX_NAPI/$ONNX_KEEP" -maxdepth 1 -type f \( -name '*cuda*' -o -name '*tensorrt*' \) -delete 2>/dev/null || true
+fi
+
 echo "==> fetch ffmpeg-static@${FFMPEG_STATIC_VERSION} → $HOST_OUT/bin (#267)"
 FFMPEG_FETCH_DIR="$CACHE_ROOT/ffmpeg-static-${PLATFORM_ARCH}-v${FFMPEG_STATIC_VERSION}"
 FFMPEG_BIN_NAME="ffmpeg"
@@ -414,6 +464,23 @@ if [[ ! -f "$HOST_OUT/bin/${YT_DLP_BIN_NAME}" ]]; then
   exit 1
 fi
 
+echo "==> ship playwright + playwright-core for htmlToPdf createRequire (#304)"
+# Must match the pin ensure-host-chromium uses (packages/service), not a
+# differently versioned root hoist (root may have another playwright).
+PLAYWRIGHT_SRC="$ROOT/packages/service/node_modules/playwright"
+PLAYWRIGHT_CORE_SRC="$ROOT/packages/service/node_modules/playwright-core"
+if [[ ! -d "$PLAYWRIGHT_SRC" ]]; then
+  echo "FAIL: playwright missing at $PLAYWRIGHT_SRC (workspace pin for @collector/service)" >&2
+  exit 1
+fi
+if [[ ! -d "$PLAYWRIGHT_CORE_SRC" ]]; then
+  echo "FAIL: playwright-core missing at $PLAYWRIGHT_CORE_SRC (workspace pin for @collector/service)" >&2
+  exit 1
+fi
+rm -rf "$HOST_OUT/node_modules/playwright" "$HOST_OUT/node_modules/playwright-core"
+cp -a "$PLAYWRIGHT_SRC" "$HOST_OUT/node_modules/playwright"
+cp -a "$PLAYWRIGHT_CORE_SRC" "$HOST_OUT/node_modules/playwright-core"
+
 echo "==> publish Playwright Chromium → $HOST_OUT/ms-playwright (#304)"
 # Shared ensure with packages/service/scripts/ensure-host-chromium.mjs (service build).
 SERVICE_MS_PLAYWRIGHT="$ROOT/packages/service/dist/host/ms-playwright"
@@ -424,10 +491,11 @@ if [[ ! -d "$SERVICE_MS_PLAYWRIGHT" ]]; then
 fi
 rm -rf "$HOST_OUT/ms-playwright"
 cp -a "$SERVICE_MS_PLAYWRIGHT" "$HOST_OUT/ms-playwright"
+# Resolve Chromium via packaged createRequire(cli.js) — same path htmlToPdf uses at runtime.
 HOST_CHROME="$(
+  cd "$HOST_OUT"
   PLAYWRIGHT_BROWSERS_PATH="$HOST_OUT/ms-playwright" \
-    node -e "const {createRequire}=require('module'); const r=createRequire(process.argv[1]); const {chromium}=r('playwright'); process.stdout.write(chromium.executablePath())" \
-    "$ROOT/packages/service/package.json"
+    "./${NODE_BIN_NAME}" -e "const {createRequire}=require('module'); const {pathToFileURL}=require('url'); const r=createRequire(pathToFileURL(require('path').resolve('cli.js')).href); const {chromium}=r('playwright'); process.stdout.write(chromium.executablePath())"
 )"
 if [[ ! -f "$HOST_CHROME" ]]; then
   echo "FAIL: missing bundled Chromium at $HOST_CHROME" >&2
@@ -441,6 +509,7 @@ echo "==> ABI probe: open :memory: DB + sharp with bundled Node"
   "./${NODE_BIN_NAME}" -e "require('better-sqlite3')(':memory:'); console.log('better-sqlite3 ok')"
   "./${NODE_BIN_NAME}" -e "require('sharp'); console.log('sharp ok')"
   "./${NODE_BIN_NAME}" -e "require('@napi-rs/keyring'); console.log('keyring ok')"
+  "./${NODE_BIN_NAME}" -e "require('playwright'); console.log('playwright ok')"
   "./bin/${FFMPEG_BIN_NAME}" -version | head -1
   "./bin/${YT_DLP_BIN_NAME}" --version | head -1
 )
@@ -449,6 +518,88 @@ echo "==> smoke: bundled host --help"
 (
   cd "$HOST_OUT"
   "./${NODE_BIN_NAME}" ./cli.js 2>&1 | head -5 || true
+)
+
+echo "==> smoke: bundled host serve READY + shutdown"
+SMOKE_DATA="$(mktemp -d "${TMPDIR:-/tmp}/collector-host-bundle-smoke.XXXXXX")"
+(
+  set -euo pipefail
+  cd "$HOST_OUT"
+  "./${NODE_BIN_NAME}" ./cli.js serve \
+    --data-dir "$SMOKE_DATA" \
+    --config-dir "$SMOKE_DATA/config" \
+    --port 0 >"$SMOKE_DATA/out.log" 2>"$SMOKE_DATA/err.log" &
+  smoke_pid=$!
+  cleanup_smoke() {
+    if kill -0 "$smoke_pid" 2>/dev/null; then
+      kill -TERM "$smoke_pid" 2>/dev/null || true
+      sleep 0.5
+      kill -KILL "$smoke_pid" 2>/dev/null || true
+    fi
+    rm -rf "$SMOKE_DATA"
+  }
+  trap cleanup_smoke EXIT
+  for _ in $(seq 1 80); do
+    if grep -q 'COLLECTOR_SERVICE_READY ' "$SMOKE_DATA/out.log" 2>/dev/null; then
+      break
+    fi
+    if ! kill -0 "$smoke_pid" 2>/dev/null; then
+      echo "FAIL: packaged host exited before READY" >&2
+      cat "$SMOKE_DATA/err.log" >&2 || true
+      exit 1
+    fi
+    sleep 0.1
+  done
+  if ! grep -q 'COLLECTOR_SERVICE_READY ' "$SMOKE_DATA/out.log"; then
+    echo "FAIL: packaged host READY timeout" >&2
+    cat "$SMOKE_DATA/err.log" >&2 || true
+    exit 1
+  fi
+  ready_line="$(grep 'COLLECTOR_SERVICE_READY ' "$SMOKE_DATA/out.log" | head -1)"
+  if ! grep -q 'wsEventsUrl' <<<"$ready_line"; then
+    echo "FAIL: packaged READY missing wsEventsUrl: $ready_line" >&2
+    exit 1
+  fi
+  token="$(tr -d '\n' < "$SMOKE_DATA/collector-service.host-token")"
+  base_url="$(
+    node -e 'const l=process.argv[1]; const j=JSON.parse(l.slice(l.indexOf("{"))); process.stdout.write(j.baseUrl)' \
+      "$ready_line"
+  )"
+  code="$(curl -s -o "$SMOKE_DATA/shutdown.json" -w "%{http_code}" \
+    -X POST -H "Authorization: Bearer ${token}" -H "Connection: close" \
+    "${base_url}/api/shutdown")"
+  if [[ "$code" != "200" ]]; then
+    echo "FAIL: packaged /api/shutdown HTTP $code" >&2
+    cat "$SMOKE_DATA/shutdown.json" >&2 || true
+    exit 1
+  fi
+  for _ in $(seq 1 50); do
+    if ! kill -0 "$smoke_pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.1
+  done
+  # Match HostSupervisor: HTTP shutdown then SIGTERM if the process lingers.
+  if kill -0 "$smoke_pid" 2>/dev/null; then
+    kill -TERM "$smoke_pid" 2>/dev/null || true
+    for _ in $(seq 1 50); do
+      if ! kill -0 "$smoke_pid" 2>/dev/null; then
+        break
+      fi
+      sleep 0.1
+    done
+  fi
+  if kill -0 "$smoke_pid" 2>/dev/null; then
+    echo "FAIL: packaged host still alive after /api/shutdown + SIGTERM" >&2
+    exit 1
+  fi
+  if [[ -f "$SMOKE_DATA/collector-service.lock" ]]; then
+    echo "FAIL: packaged host left collector-service.lock" >&2
+    exit 1
+  fi
+  trap - EXIT
+  rm -rf "$SMOKE_DATA"
+  echo "    packaged host READY → shutdown OK"
 )
 
 echo "==> smoke: packaged CLI/MCP entrypoints (#258)"
@@ -466,7 +617,7 @@ echo "==> smoke: packaged CLI/MCP entrypoints (#258)"
     echo "FAIL: collector-cli.js without endpoint should be non-zero" >&2
     exit 1
   fi
-  if ! grep -q 'Usage: collector-cli\|Service endpoint required' <<<"$out_cli"; then
+  if ! grep -qE 'Usage: collector-cli|Host endpoint required|Service endpoint required|base-url|data-dir|COLLECTOR_SERVICE' <<<"$out_cli"; then
     echo "FAIL: collector-cli.js missing usage/endpoint message" >&2
     echo "$out_cli" >&2
     exit 1
@@ -516,6 +667,18 @@ if [[ ! -d "$HOST_OUT/node_modules/sharp" ]]; then
 fi
 if [[ ! -d "$HOST_OUT/node_modules/@napi-rs/keyring" ]]; then
   echo "FAIL: missing @napi-rs/keyring under $HOST_OUT" >&2
+  exit 1
+fi
+if [[ ! -d "$HOST_OUT/node_modules/onnxruntime-node" ]]; then
+  echo "FAIL: missing onnxruntime-node under $HOST_OUT" >&2
+  exit 1
+fi
+if [[ ! -d "$HOST_OUT/node_modules/playwright" || ! -d "$HOST_OUT/node_modules/playwright-core" ]]; then
+  echo "FAIL: missing playwright / playwright-core under $HOST_OUT (#304)" >&2
+  exit 1
+fi
+if [[ ! -f "$HOST_OUT/node-sql-worker.mjs" ]]; then
+  echo "FAIL: missing node-sql-worker.mjs next to cli.js" >&2
   exit 1
 fi
 if [[ ! -f "$HOST_OUT/bin/${FFMPEG_BIN_NAME}" ]]; then

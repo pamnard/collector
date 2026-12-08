@@ -29,6 +29,9 @@ export function TelegramFolderSection({
       <Select
         value={folderPath}
         onValueChange={(value) => {
+          if (value == null) {
+            return;
+          }
           void changeFolder(value);
         }}
         disabled={busy || loading}

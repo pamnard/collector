@@ -10,12 +10,14 @@ export function writeJson(
   res: ServerResponse,
   code: number,
   body: unknown,
+  extraHeaders?: Record<string, string>,
 ): void {
   const payload = `${JSON.stringify(body)}\n`;
   res.writeHead(code, {
     "content-type": "application/json; charset=utf-8",
     "content-length": String(Buffer.byteLength(payload)),
     ...corsHeadersForRequest(req),
+    ...extraHeaders,
   });
   res.end(payload);
 }

@@ -1,4 +1,3 @@
-import type { ItemFile } from "@collector/shared";
 import { parseYouTubeVideoId } from "@collector/core";
 
 export type PlayableMediaKind = "video" | "audio";

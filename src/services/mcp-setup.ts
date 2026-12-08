@@ -1,16 +1,20 @@
 /**
- * Settings → MCP setup helpers (#273 / #555).
+ * Settings → MCP setup helpers.
  *
- * Packaged `collector-mcp` path is documented in README; UI uses placeholders
- * when the install path is unknown (browser / DevMock).
+ * Packaged `collector-mcp` path comes from Tauri; data-dir from the service.
+ * Missing values become placeholders so JSON is always copyable.
  */
+
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 export const MCP_COMMAND_PLACEHOLDER = "__COLLECTOR_MCP_COMMAND__";
 export const MCP_DATA_DIR_PLACEHOLDER = "__COLLECTOR_DATA_DIR__";
 
-/** Browser UI cannot resolve the packaged MCP binary path (#555). */
 export async function getMcpStdioCommand(): Promise<string | null> {
-  return null;
+  if (!isTauri()) {
+    return null;
+  }
+  return invoke<string | null>("get_mcp_stdio_command");
 }
 
 export function buildMcpClientConfigJson(options: {

@@ -7,8 +7,14 @@ function classNameOf(
   if (typeof className === "string") {
     return className;
   }
-  if (Array.isArray(className)) {
-    return className.filter(Boolean).join(" ");
+  if (className == null) {
+    return "";
+  }
+  // React 19 typings may narrow className away from arrays; keep runtime-safe join.
+  if (Array.isArray(className as unknown)) {
+    return (className as unknown as Array<string | false | null | undefined>)
+      .filter(Boolean)
+      .join(" ");
   }
   return "";
 }

@@ -65,6 +65,9 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
     };
   }, [source, theme, baseId]);
 
+  const okSvg = state.status === "ok" ? state.svg : null;
+  const okBindFunctions = state.status === "ok" ? state.bindFunctions : undefined;
+
   useLayoutEffect(() => {
     if (state.status !== "ok") {
       return;
@@ -74,8 +77,8 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
       return;
     }
     fixMermaidEdgeLabelsInDom(el);
-    state.bindFunctions?.(el);
-  }, [state.status, state.status === "ok" ? state.svg : null, state.bindFunctions]);
+    okBindFunctions?.(el);
+  }, [state.status, okSvg, okBindFunctions]);
 
   if (state.status === "loading") {
     return (

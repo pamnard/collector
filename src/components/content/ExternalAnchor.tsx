@@ -1,14 +1,11 @@
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { handleExternalLinkClick } from "../../utils/open-external-url";
 
 type ExternalAnchorProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
   children?: ReactNode;
   node?: unknown;
 };
-
-async function openInBrowser(url: string): Promise<void> {
-  window.open(url, "_blank", "noopener,noreferrer");
-}
 
 export function ExternalAnchor({
   href,
@@ -28,7 +25,7 @@ export function ExternalAnchor({
         if (event.defaultPrevented) {
           return;
         }
-        handleExternalLinkClick(event, href, openInBrowser);
+        handleExternalLinkClick(event, href, openUrl);
       }}
     >
       {children}
