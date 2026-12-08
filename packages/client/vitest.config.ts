@@ -12,5 +12,9 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    env: {
+      // startServiceHost wires real embeddings; avoid HF weight downloads (#413).
+      COLLECTOR_EMBEDDINGS_ENGINE: "fake",
+    },
   },
 });
