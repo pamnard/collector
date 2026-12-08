@@ -36,6 +36,7 @@ import { createJobPermanentFailureStore } from "../job-permanent-failure.js";
 import { phaseBHandlerBindings } from "../jobs/phase-b-bindings.js";
 import {
   createVaultIndexSyncHandler,
+  enqueueVaultIndexSync,
 } from "../jobs/handlers/vault-index-sync.js";
 import {
   createReindexVaultBatchHandler,
@@ -101,6 +102,7 @@ import type {
   ServiceDomainRuntimeOptions,
 } from "./domain-runtime/types.js";
 import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 
 export type { ServiceDomainRuntime, ServiceDomainRuntimeOptions } from "./domain-runtime/types.js";
 
@@ -252,6 +254,7 @@ export function createServiceDomainRuntime(
 
   const itemEmbeddings = createItemEmbeddingsService({
     getDb: requireSqlSession,
+    cacheDir: join(dataDir, "transformers-cache"),
   });
 
   async function enqueueEmbeddingRefresh(
@@ -574,11 +577,27 @@ export function createServiceDomainRuntime(
 
   // Boot order: open()/start() may run before ensureActiveVault. Wake again on
   // vault-ready (same signal as sync plugins) so reconcile does not wait a full interval.
+  // Enqueue local vaultIndexSync *before* network syncPluginPull so a Telegram
+  // timeout cannot hold the sole vault-mutating bulk slot ahead of disk sync.
   const syncPluginWake: typeof syncPluginWakeInner = {
     register: (pluginId, policy) =>
       syncPluginWakeInner.register(pluginId, policy),
     dispose: () => syncPluginWakeInner.dispose(),
     async notifyVaultReady() {
+      const active = vaultsHolder.current?.getActiveVaultEntry();
+      if (active) {
+        // Same as kickoffVaultIndexSync: layout guard before sync enqueue (#277).
+        vaultLayoutGuard.schedule(active.meta.id, active.path);
+        try {
+          await enqueueVaultIndexSync(requireJobs(), {
+            vaultId: active.meta.id,
+            vaultPath: active.path,
+            reason: "kickoff",
+          });
+        } catch (error) {
+          reportEnqueueFailure(jobPermanentFailure, "vaultIndexSync", error);
+        }
+      }
       await syncPluginWakeInner.notifyVaultReady();
       embeddingReconcile.wake();
     },

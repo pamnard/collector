@@ -26,27 +26,33 @@ export type ItemEmbeddingsService = ItemEmbeddingsPort & {
   readonly engine: EmbeddingEngine;
 };
 
-export function resolveEmbeddingEngine(
-  override?: EmbeddingEngine,
-): EmbeddingEngine {
-  if (override) {
-    return override;
+export function resolveEmbeddingEngine(input: {
+  cacheDir: string;
+  override?: EmbeddingEngine;
+}): EmbeddingEngine {
+  if (input.override) {
+    return input.override;
   }
   const mode = process.env.COLLECTOR_EMBEDDINGS_ENGINE?.trim();
   if (mode === "fake") {
     return new FakeEmbeddingEngine();
   }
   if (mode === "transformers") {
-    return new TransformersEmbeddingEngine();
+    return new TransformersEmbeddingEngine({ cacheDir: input.cacheDir });
   }
-  return new TransformersEmbeddingEngine();
+  return new TransformersEmbeddingEngine({ cacheDir: input.cacheDir });
 }
 
 export function createItemEmbeddingsService(deps: {
   getDb: () => SqlDb;
+  /** Writable cache for Transformers.js weights (ignored when `engine` is injected). */
+  cacheDir: string;
   engine?: EmbeddingEngine;
 }): ItemEmbeddingsService {
-  const engine = resolveEmbeddingEngine(deps.engine);
+  const engine = resolveEmbeddingEngine({
+    cacheDir: deps.cacheDir,
+    override: deps.engine,
+  });
 
   return {
     engine,

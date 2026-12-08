@@ -49,6 +49,7 @@ CREATE INDEX IF NOT EXISTS idx_items_vault_created ON items(vault_id, created_at
 CREATE INDEX IF NOT EXISTS idx_items_content_type ON items(content_type);
 CREATE INDEX IF NOT EXISTS idx_items_sort_order ON items(vault_id, sort_order, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_items_folder_path ON items(vault_id, folder_path);
+CREATE INDEX IF NOT EXISTS idx_items_vault_id ON items(vault_id, id);
 
 CREATE TABLE IF NOT EXISTS tags (
   id TEXT PRIMARY KEY,

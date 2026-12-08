@@ -91,6 +91,48 @@ describe("createJobQueue (#628 / #629)", () => {
     await queue.stop();
   });
 
+  it("prunes terminal jobs older than retention on open", async () => {
+    const dbPath = tempJobsPath();
+    const sql = await NodeSqliteExecutor.open(dbPath);
+    await runJobsMigrations(sql);
+    const oldFinished = new Date(
+      Date.now() - 8 * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    const recentFinished = new Date().toISOString();
+    await sql.execute(
+      `INSERT INTO jobs (
+         id, type, payload_json, status, priority, idempotency_key,
+         attempts, max_attempts, available_at, started_at, finished_at,
+         last_error, created_at, updated_at
+       ) VALUES
+       ('old', '__test_noop', '{}', 'succeeded', 0, NULL, 1, 3, ?, ?, ?, NULL, ?, ?),
+       ('new', '__test_noop', '{}', 'succeeded', 0, NULL, 1, 3, ?, ?, ?, NULL, ?, ?)`,
+      [
+        oldFinished,
+        oldFinished,
+        oldFinished,
+        oldFinished,
+        oldFinished,
+        recentFinished,
+        recentFinished,
+        recentFinished,
+        recentFinished,
+        recentFinished,
+      ],
+    );
+    await sql.close();
+
+    const queue = await createJobQueue({
+      dbPath,
+      registry: createHostJobRegistry(),
+      pollIntervalMs: 20,
+      timeoutMs: 1000,
+    });
+    expect(await queue.getJob("old")).toBeNull();
+    expect(await queue.getJob("new")).not.toBeNull();
+    await queue.stop();
+  });
+
   it("closes SQLite executor when runJobsMigrations fails", async () => {
     const dbPath = tempJobsPath();
     const closeSpy = vi.spyOn(NodeSqliteExecutor.prototype, "close");

@@ -350,6 +350,7 @@ export type {
 export {
   EMBEDDING_DIMS,
   EMBEDDING_MODEL_ID,
+  buildEmbeddingReconcileCandidateSql,
   planEmbeddingReconcileTick,
 } from "./embeddings/index.js";
 export type {

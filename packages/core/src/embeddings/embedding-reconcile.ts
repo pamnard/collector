@@ -43,8 +43,28 @@ type CandidateRow = {
   title: string;
   description: string;
   content_revision: number;
-  body: string | null;
 };
+
+/**
+ * Candidate scan SQL without items_fts — FTS body is loaded only for the
+ * enqueued batch. Exported for EXPLAIN QUERY PLAN tests.
+ */
+export function buildEmbeddingReconcileCandidateSql(
+  afterClause: string,
+): string {
+  return `SELECT i.id AS item_id,
+            i.title AS title,
+            i.description AS description,
+            i.content_revision AS content_revision
+     FROM items i
+     LEFT JOIN item_embeddings e ON e.item_id = i.id
+     WHERE i.vault_id = ?
+       AND (e.item_id IS NULL OR e.model_id != ?)
+       AND LENGTH(TRIM(i.title)) >= ?
+       ${afterClause}
+     ORDER BY i.id ASC
+     LIMIT ?`;
+}
 
 /**
  * Select index items missing an embedding (or stale model_id) that have enough
@@ -53,6 +73,10 @@ type CandidateRow = {
  * Signal is filtered in SQL *before* LIMIT so empty-title rows cannot fill the
  * scan window and starve later items. Keyset `afterItemId` advances past
  * already-consumed ids across ticks (including permanent enqueue failures).
+ *
+ * Body text comes from items_fts only for the ≤ batchSize inputs that will be
+ * enqueued — never for the full scan window — so the single-threaded SQLite
+ * worker stays responsive for listFolderTree on startup.
  */
 export async function planEmbeddingReconcileTick(
   db: SqlReader,
@@ -88,20 +112,7 @@ export async function planEmbeddingReconcileTick(
   params.push(options.scanLimit);
 
   const candidates = await db.select<CandidateRow>(
-    `SELECT i.id AS item_id,
-            i.title AS title,
-            i.description AS description,
-            i.content_revision AS content_revision,
-            f.content AS body
-     FROM items i
-     LEFT JOIN item_embeddings e ON e.item_id = i.id
-     LEFT JOIN items_fts f ON f.item_id = i.id
-     WHERE i.vault_id = ?
-       AND (e.item_id IS NULL OR e.model_id != ?)
-       AND LENGTH(TRIM(i.title)) >= ?
-       ${afterClause}
-     ORDER BY i.id ASC
-     LIMIT ?`,
+    buildEmbeddingReconcileCandidateSql(afterClause),
     params,
   );
 
@@ -110,45 +121,55 @@ export async function planEmbeddingReconcileTick(
     candidates.map((row) => row.item_id),
   );
 
-  const inputs: ItemEmbeddingRefreshInput[] = [];
+  const provisional: ItemEmbeddingRefreshInput[] = [];
   let skippedNoSignal = 0;
   let deferred = 0;
   let lastConsumedId: string | null = null;
 
   for (const row of candidates) {
     const tagNames = tagsByItemId.get(row.item_id) ?? [];
-    const body =
-      row.body !== null && row.body.length > 0 ? row.body : undefined;
+    // Title alone is enough for buildEmbedText signal; body only upgrades mode.
     if (
       buildEmbedText({
         title: row.title,
         description: row.description,
         tagNames,
-        body,
       }) === null
     ) {
-      // Defense in depth: SQL already requires a non-empty trimmed title.
       skippedNoSignal += 1;
-      lastConsumedId = row.item_id;
+      // Once the batch is full, do not advance past deferred signal rows
+      // (SQL TRIM vs JS trim can leave whitespace-only titles in the window).
+      if (deferred === 0) {
+        lastConsumedId = row.item_id;
+      }
       continue;
     }
-    if (inputs.length >= options.batchSize) {
+    if (provisional.length >= options.batchSize) {
       deferred += 1;
       continue;
     }
-    const input: ItemEmbeddingRefreshInput = {
+    provisional.push({
       itemId: row.item_id,
       title: row.title,
       description: row.description,
       tagNames,
       contentRevision: row.content_revision,
-    };
-    if (body !== undefined) {
-      input.body = body;
-    }
-    inputs.push(input);
+    });
     lastConsumedId = row.item_id;
   }
+
+  const bodiesByItemId = await loadFtsBodiesByItemId(
+    db,
+    provisional.map((input) => input.itemId),
+  );
+
+  const inputs: ItemEmbeddingRefreshInput[] = provisional.map((input) => {
+    const body = bodiesByItemId.get(input.itemId);
+    if (body !== undefined && body.length > 0) {
+      return { ...input, body };
+    }
+    return input;
+  });
 
   return {
     inputs,
@@ -188,4 +209,26 @@ async function loadTagNamesByItemId(
     }
   }
   return tagsByItemId;
+}
+
+async function loadFtsBodiesByItemId(
+  db: SqlReader,
+  itemIds: string[],
+): Promise<Map<string, string>> {
+  const bodies = new Map<string, string>();
+  if (itemIds.length === 0) {
+    return bodies;
+  }
+
+  const rows = await db.select<{ item_id: string; content: string }>(
+    `SELECT item_id AS item_id, content AS content
+     FROM items_fts
+     WHERE item_id IN (${sqlInPlaceholders(itemIds.length)})`,
+    itemIds,
+  );
+
+  for (const row of rows) {
+    bodies.set(row.item_id, row.content);
+  }
+  return bodies;
 }
