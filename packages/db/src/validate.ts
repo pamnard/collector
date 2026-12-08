@@ -4,6 +4,7 @@ import {
   ITEM_EMBEDDINGS_COLUMNS,
   FOLDER_CENTROIDS_COLUMNS,
   ITEM_EDGES_COLUMNS,
+  REQUIRED_INDEX_NAMES,
 } from "./schema.js";
 import type { SqlMigrator } from "./migrate.js";
 
@@ -57,6 +58,15 @@ export async function validateIndexSchema(db: SqlMigrator): Promise<IndexValidat
     for (const column of ITEM_EDGES_COLUMNS) {
       if (!edgeColumns.has(column)) {
         errors.push(`item_edges missing column: ${column}`);
+      }
+    }
+    const indexRows = await db.select<{ name: string }>(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND name IS NOT NULL",
+    );
+    const indexNames = new Set(indexRows.map((row) => row.name));
+    for (const indexName of REQUIRED_INDEX_NAMES) {
+      if (!indexNames.has(indexName)) {
+        errors.push(`missing index: ${indexName}`);
       }
     }
   }

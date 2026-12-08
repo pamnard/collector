@@ -1,9 +1,11 @@
 import type { Migration, SqlMigrator, SqlExecutor, SqlReader } from "../migrate.js";
 import { splitSqlMigration } from "../migrate.js";
 import { JOBS_MIGRATION_001 } from "./001_initial.js";
+import { JOBS_MIGRATION_002 } from "./002_indexes.js";
 
 export const JOBS_MIGRATIONS: Migration[] = [
   { version: 1, sql: JOBS_MIGRATION_001 },
+  { version: 2, sql: JOBS_MIGRATION_002 },
 ];
 
 export const CURRENT_JOBS_SCHEMA_VERSION =
@@ -46,4 +48,3 @@ export async function runJobsMigrations(db: SqlMigrator): Promise<number[]> {
 
   return newlyApplied;
 }
-

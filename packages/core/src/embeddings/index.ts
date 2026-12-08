@@ -7,6 +7,7 @@ export {
   needsRecompute,
 } from "./invalidation.js";
 export {
+  buildEmbeddingReconcileCandidateSql,
   planEmbeddingReconcileTick,
 } from "./embedding-reconcile.js";
 export type {

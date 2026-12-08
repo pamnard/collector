@@ -49,6 +49,22 @@ async function recordMigration(db: SqlExecutor, version: number): Promise<void> 
   );
 }
 
+const INDEX_IF_NOT_EXISTS_RE =
+  /^CREATE\s+(UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\b/i;
+
+/**
+ * Re-apply idempotent CREATE INDEX IF NOT EXISTS from the current schema so
+ * existing DBs at schema version 1 pick up indexes added to 001_initial
+ * without wiping disposable collector.db.
+ */
+export async function ensureIndexSchemaIndexes(db: SqlMigrator): Promise<void> {
+  for (const statement of splitSqlMigration(MIGRATION_001)) {
+    if (INDEX_IF_NOT_EXISTS_RE.test(statement)) {
+      await db.execute(statement);
+    }
+  }
+}
+
 export async function runMigrations(db: SqlMigrator): Promise<number[]> {
   const applied = await readAppliedVersions(db);
   const newlyApplied: number[] = [];
@@ -65,6 +81,10 @@ export async function runMigrations(db: SqlMigrator): Promise<number[]> {
     await recordMigration(db, migration.version);
     newlyApplied.push(migration.version);
   }
+
+  // Existing version=1 DBs skipped the CREATE INDEX statements above — apply
+  // any indexes added later to 001_initial without a schema version bump.
+  await ensureIndexSchemaIndexes(db);
 
   return newlyApplied;
 }

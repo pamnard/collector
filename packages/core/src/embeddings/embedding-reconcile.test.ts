@@ -5,7 +5,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runMigrations } from "@collector/db";
 import { BetterSqliteMigrator } from "../../../db/src/testing/better-sqlite.js";
 import { EMBEDDING_DIMS, EMBEDDING_MODEL_ID } from "./constants.js";
-import { planEmbeddingReconcileTick } from "./embedding-reconcile.js";
+import {
+  buildEmbeddingReconcileCandidateSql,
+  planEmbeddingReconcileTick,
+} from "./embedding-reconcile.js";
 import { putItemEmbedding } from "./embedding-store.js";
 
 describe("planEmbeddingReconcileTick (#742)", () => {
@@ -304,5 +307,105 @@ describe("planEmbeddingReconcileTick (#742)", () => {
         afterItemId: "  ",
       }),
     ).rejects.toThrow(/afterItemId/);
+  });
+
+  it("does not advance keyset past deferred when a later row is skippedNoSignal", async () => {
+    const sql = await openDb();
+    await insertItem({
+      id: "a.md",
+      title: "First",
+      description: "one",
+    });
+    await insertItem({
+      id: "b.md",
+      title: "Second",
+      description: "two",
+    });
+    // Tab-only title: SQLite LENGTH(TRIM()) keeps it; JS trim() makes buildEmbedText null.
+    await insertItem({
+      id: "c.md",
+      title: "\t",
+      description: "",
+    });
+
+    const result = await planEmbeddingReconcileTick(sql, {
+      vaultId: "v1",
+      modelId: EMBEDDING_MODEL_ID,
+      batchSize: 1,
+      scanLimit: 10,
+    });
+
+    expect(result.inputs.map((input) => input.itemId)).toEqual(["a.md"]);
+    expect(result.stats.deferred).toBe(1);
+    expect(result.stats.skippedNoSignal).toBe(1);
+    expect(result.nextAfterItemId).toBe("a.md");
+  });
+
+  it("loads FTS body only for the enqueued batch", async () => {
+    const sql = await openDb();
+    await insertItem({
+      id: "a.md",
+      title: "First",
+      description: "",
+      body: "Plain body text long enough for a snippet path.",
+    });
+    await insertItem({
+      id: "b.md",
+      title: "Second",
+      description: "has description so body optional",
+      body: "Deferred body must not be required for the scan.",
+    });
+
+    const result = await planEmbeddingReconcileTick(sql, {
+      vaultId: "v1",
+      modelId: EMBEDDING_MODEL_ID,
+      batchSize: 1,
+      scanLimit: 10,
+    });
+
+    expect(result.inputs).toEqual([
+      {
+        itemId: "a.md",
+        title: "First",
+        description: "",
+        tagNames: [],
+        contentRevision: 1,
+        body: "Plain body text long enough for a snippet path.",
+      },
+    ]);
+    expect(result.stats.deferred).toBe(1);
+  });
+
+  it("candidate SQL avoids items_fts join and temp ORDER BY on vault+id index", async () => {
+    const sql = await openDb();
+    for (let i = 0; i < 40; i += 1) {
+      const id = `item-${String(i).padStart(4, "0")}.md`;
+      await insertItem({
+        id,
+        title: `Title ${i}`,
+        description: `desc ${i}`,
+        body: `body content ${i}`,
+      });
+    }
+
+    const planRows = await sql.select<{ detail: string }>(
+      `EXPLAIN QUERY PLAN ${buildEmbeddingReconcileCandidateSql("")}`,
+      ["v1", EMBEDDING_MODEL_ID, 1, 200],
+    );
+    const planText = planRows.map((row) => row.detail).join("\n");
+    expect(planText).not.toMatch(/items_fts/i);
+    expect(planText).not.toMatch(/USE TEMP B-TREE FOR ORDER BY/i);
+    expect(planText).toMatch(/idx_items_vault_id|USING INDEX/i);
+
+    const started = Date.now();
+    const result = await planEmbeddingReconcileTick(sql, {
+      vaultId: "v1",
+      modelId: EMBEDDING_MODEL_ID,
+      batchSize: 50,
+      scanLimit: 200,
+    });
+    const elapsedMs = Date.now() - started;
+    expect(result.inputs).toHaveLength(40);
+    expect(elapsedMs).toBeLessThan(500);
   });
 });

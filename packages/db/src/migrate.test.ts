@@ -50,6 +50,26 @@ describe("runMigrations", () => {
 
     db.close();
   });
+
+  it("re-applies missing IF NOT EXISTS indexes on existing version=1 DBs", async () => {
+    tempDir = mkdtempSync(join(tmpdir(), "collector-db-"));
+    dbPath = join(tempDir, "collector.db");
+    const db = BetterSqliteMigrator.open(dbPath);
+    await runMigrations(db);
+
+    await db.execute("DROP INDEX IF EXISTS idx_items_vault_id");
+    const missing = await validateIndexSchema(db);
+    expect(missing.ok).toBe(false);
+    expect(missing.errors.some((error) => error.includes("idx_items_vault_id"))).toBe(
+      true,
+    );
+
+    expect(await runMigrations(db)).toEqual([]);
+    const restored = await validateIndexSchema(db);
+    expect(restored.ok).toBe(true);
+
+    db.close();
+  });
 });
 
 describe("index startup validation", () => {

@@ -90,6 +90,8 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 /** Idle heartbeat for delayed jobs; enqueue wakes immediately. */
 const DEFAULT_POLL_INTERVAL_MS = 250;
 const DEFAULT_MAX_ATTEMPTS = 3;
+/** Drop terminal job rows older than this on queue open. */
+const TERMINAL_JOB_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 export async function createJobQueue(
   options: CreateJobQueueOptions,
@@ -120,6 +122,10 @@ export async function createJobQueue(
     throw err instanceof Error ? err : new Error(String(err));
   }
   const store = createJobStore(sql);
+  const pruneBefore = new Date(
+    now().getTime() - TERMINAL_JOB_RETENTION_MS,
+  ).toISOString();
+  await store.pruneTerminalBefore(pruneBefore);
   const runner = createJobRunner({
     store,
     registry,

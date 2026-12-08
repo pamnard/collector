@@ -47,6 +47,7 @@ describe("createItemEmbeddingsService", () => {
 
     const service = createItemEmbeddingsService({
       getDb: () => db!,
+      cacheDir: join(dataDir, "transformers-cache"),
       engine: new FakeEmbeddingEngine(),
     });
 

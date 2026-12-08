@@ -132,6 +132,23 @@ export function createJobStoreLifecycle(
     return { status: "pending", attempts };
   }
 
+  /**
+   * Delete terminal jobs whose finished_at is strictly before `beforeIso`.
+   * Keeps jobs.db from unbounded growth so stats() stays cheap.
+   */
+  async function pruneTerminalBefore(beforeIso: string): Promise<number> {
+    if (!beforeIso.trim()) {
+      throw new Error("pruneTerminalBefore requires a non-empty beforeIso");
+    }
+    return db.execute(
+      `DELETE FROM jobs
+       WHERE status IN ('succeeded', 'failed', 'cancelled')
+         AND finished_at IS NOT NULL
+         AND finished_at < ?`,
+      [beforeIso],
+    );
+  }
+
   return {
     reclaimRunning,
     releaseClaim,
@@ -139,5 +156,6 @@ export function createJobStoreLifecycle(
     markSucceeded,
     markFailed,
     scheduleRetry,
+    pruneTerminalBefore,
   };
 }
