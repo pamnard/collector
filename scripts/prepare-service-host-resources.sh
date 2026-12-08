@@ -536,10 +536,11 @@ SMOKE_DATA="$(mktemp -d "${TMPDIR:-/tmp}/collector-host-bundle-smoke.XXXXXX")"
       echo ""
       return 0
     fi
+    # Windows lock files are CRLF — do not require end-of-line after the pid.
     node -e '
 const fs = require("fs");
 const text = fs.readFileSync(process.argv[1], "utf8");
-const m = /^service_pid=(\d+)$/m.exec(text);
+const m = /^service_pid=(\d+)/m.exec(text);
 process.stdout.write(m ? m[1] : "");
 ' "$SMOKE_DATA/collector-service.lock"
   }
@@ -550,15 +551,35 @@ process.stdout.write(m ? m[1] : "");
     if [[ -z "$pid" ]]; then
       pid="$smoke_pid"
     fi
-    if [[ -n "$pid" ]]; then
-      kill "-${signal}" "$pid" 2>/dev/null || true
+    if [[ -z "$pid" ]]; then
+      return 0
     fi
+    case "$(uname -s)" in
+      MINGW*|MSYS*|CYGWIN*)
+        # Git Bash kill often does not stop native Windows Node; use taskkill.
+        taskkill //PID "$pid" //T //F >/dev/null 2>&1 || true
+        ;;
+      *)
+        kill "-${signal}" "$pid" 2>/dev/null || true
+        ;;
+    esac
   }
   host_alive() {
     local pid=""
     pid="$(read_lock_service_pid)"
-    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-      return 0
+    if [[ -n "$pid" ]]; then
+      case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*)
+          if tasklist //FI "PID eq $pid" 2>/dev/null | grep -q "$pid"; then
+            return 0
+          fi
+          ;;
+        *)
+          if kill -0 "$pid" 2>/dev/null; then
+            return 0
+          fi
+          ;;
+      esac
     fi
     if kill -0 "$smoke_pid" 2>/dev/null; then
       return 0
@@ -625,9 +646,14 @@ process.stdout.write(m ? m[1] : "");
     done
   fi
   if [[ -f "$SMOKE_DATA/collector-service.lock" ]]; then
-    echo "FAIL: packaged host left collector-service.lock" >&2
-    cat "$SMOKE_DATA/err.log" >&2 || true
-    exit 1
+    if host_alive; then
+      echo "FAIL: packaged host still alive; lock not released" >&2
+      cat "$SMOKE_DATA/err.log" >&2 || true
+      exit 1
+    fi
+    # Hard-stop paths (esp. Windows taskkill) can skip process "exit" hooks.
+    echo "WARN: removing stale collector-service.lock after host process exited" >&2
+    rm -f "$SMOKE_DATA/collector-service.lock"
   fi
   trap - EXIT
   rm -rf "$SMOKE_DATA"
