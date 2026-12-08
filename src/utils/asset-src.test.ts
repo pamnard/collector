@@ -7,15 +7,8 @@ import {
 } from "./asset-src";
 
 describe("toDisplayAssetSrc (#739)", () => {
-  const env = import.meta.env as {
-    VITE_COLLECTOR_SERVICE_BASE_URL?: string;
-    VITE_COLLECTOR_SERVICE_TOKEN?: string;
-  };
-
   beforeEach(() => {
     clearHostMediaCredentials();
-    delete env.VITE_COLLECTOR_SERVICE_BASE_URL;
-    delete env.VITE_COLLECTOR_SERVICE_TOKEN;
   });
 
   it("passes through blob, data, and /__dev/ URLs", () => {
@@ -33,28 +26,13 @@ describe("toDisplayAssetSrc (#739)", () => {
     ).toBe("");
   });
 
-  it("returns disk paths unchanged without host credentials (DevMock)", () => {
+  it("returns disk paths unchanged without host credentials (DevMock tests)", () => {
     expect(toDisplayAssetSrc("/dev-mock/vault/cover.jpg")).toBe(
       "/dev-mock/vault/cover.jpg",
     );
   });
 
-  it("maps disk paths to host /media/file when Vite host env is set (#553)", () => {
-    env.VITE_COLLECTOR_SERVICE_BASE_URL = "http://127.0.0.1:9876";
-    env.VITE_COLLECTOR_SERVICE_TOKEN = "test-token";
-    const src = toDisplayAssetSrc("/data/vaults/v1/media/id/cover.webp");
-    expect(src).toBe(
-      buildHostMediaFileUrl(
-        "http://127.0.0.1:9876",
-        "test-token",
-        "/data/vaults/v1/media/id/cover.webp",
-      ),
-    );
-    expect(src).toContain("/media/file?");
-    expect(src).toContain("token=test-token");
-  });
-
-  it("maps disk paths using runtime credentials from ui-bootstrap (#555)", () => {
+  it("maps disk paths using runtime host credentials", () => {
     setHostMediaCredentials("http://127.0.0.1:4455", "boot-token");
     const src = toDisplayAssetSrc("/vault/cover.webp");
     expect(src).toBe(

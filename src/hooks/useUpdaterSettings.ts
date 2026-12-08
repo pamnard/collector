@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useAppSettings } from "../context/AppSettingsContext";
-import { RELEASES_LATEST_URL } from "../services/updater-service";
+import { fetchAvailableUpdate } from "../services/updater-service";
 
 export function useCheckUpdatesOnStart() {
   const { settings, setCheckUpdatesOnStart } = useAppSettings();
@@ -8,8 +8,8 @@ export function useCheckUpdatesOnStart() {
 }
 
 /**
- * Startup reminder for manual Releases updates (#555).
- * No in-app check — opens messaging via onUpdateFound with a static hint.
+ * Startup update check for the installed desktop app.
+ * Calls onUpdateFound with the remote version when an update is available.
  */
 export function useStartupUpdateCheck(
   enabled: boolean,
@@ -19,6 +19,19 @@ export function useStartupUpdateCheck(
     if (!enabled) {
       return;
     }
-    onUpdateFound(`см. ${RELEASES_LATEST_URL}`);
+    let cancelled = false;
+    void fetchAvailableUpdate()
+      .then((update) => {
+        if (cancelled || !update) {
+          return;
+        }
+        onUpdateFound(update.version);
+      })
+      .catch((error: unknown) => {
+        console.error("[startupUpdateCheck] failed", error);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [enabled, onUpdateFound]);
 }

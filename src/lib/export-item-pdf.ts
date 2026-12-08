@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+import { save } from "@tauri-apps/plugin-dialog";
 import { buildHostExportItemPdfUrl } from "@collector/shared";
 import type { AlertsApi } from "../components/alerts/alert-store";
 import { getCollectorService } from "../services/collector-client";
@@ -8,18 +10,19 @@ export const ITEM_EXPORT_PDF_ENQUEUE_ERROR_ID = "item-export-pdf-enqueue-error";
 
 const activeWaits = new Set<string>();
 
-function triggerBrowserDownload(filename: string, bytes: Uint8Array): void {
-  const copy = new Uint8Array(bytes);
-  const blob = new Blob([copy], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.rel = "noopener";
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
+async function savePdfBytes(filename: string, bytes: Uint8Array): Promise<boolean> {
+  const path = await save({
+    defaultPath: filename,
+    filters: [{ name: "PDF", extensions: ["pdf"] }],
+  });
+  if (!path) {
+    return false;
+  }
+  await invoke("save_pdf_file", {
+    path,
+    bytes: Array.from(bytes),
+  });
+  return true;
 }
 
 async function fetchExportPdfBytes(
@@ -27,7 +30,7 @@ async function fetchExportPdfBytes(
 ): Promise<Uint8Array> {
   const host = getHostMediaCredentials();
   if (!host) {
-    throw new Error("host media credentials required for PDF download (#304)");
+    throw new Error("host media credentials required for PDF download");
   }
   const url = buildHostExportItemPdfUrl(
     host.baseUrl,
@@ -69,7 +72,10 @@ async function waitAndDownload(
         if (bytes.byteLength === 0) {
           throw new Error("PDF download returned empty body");
         }
-        triggerBrowserDownload(snap.result.filename, bytes);
+        const saved = await savePdfBytes(snap.result.filename, bytes);
+        if (!saved) {
+          return;
+        }
         alerts.upsert(ITEM_EXPORT_PDF_SUCCESS_ID, {
           tone: "info",
           dismissible: true,
@@ -102,7 +108,7 @@ async function waitAndDownload(
 }
 
 /**
- * Enqueue host PDF export and return immediately (#304).
+ * Enqueue host PDF export and return immediately.
  * Download runs in a module-level waiter so navigation stays free.
  */
 export async function enqueueItemPdfExport(

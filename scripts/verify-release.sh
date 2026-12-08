@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local pre-release gate without Tauri (#555).
+# Local pre-release gate for the Tauri desktop product path.
 #
 # Usage:
 #   npm run verify:release
@@ -8,6 +8,11 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+
+# Local smoke/dev exports must not leak into unit tests (CLI/MCP endpoint discovery).
+unset COLLECTOR_DATA_DIR COLLECTOR_CONFIG_DIR COLLECTOR_SMOKE_DIR \
+  COLLECTOR_SERVICE_BASE_URL COLLECTOR_SERVICE_HOST_TOKEN \
+  APPIMAGE_EXTRACT_AND_RUN || true
 
 fail() {
   echo "FAIL: $*" >&2
@@ -19,11 +24,23 @@ step() {
   echo "==> $*"
 }
 
+# Optional Tauri updater signing key from ~/.tauri (local maintainers).
+if [[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" && -f "$HOME/.tauri/collector.key" ]]; then
+  export TAURI_SIGNING_PRIVATE_KEY
+  TAURI_SIGNING_PRIVATE_KEY="$(cat "$HOME/.tauri/collector.key")"
+fi
+
 step "typecheck"
 npm run typecheck
 
 step "unit tests"
 npm test
+
+step "Rust clippy"
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+step "Rust tests"
+cargo test --manifest-path src-tauri/Cargo.toml
 
 step "startup index smoke"
 npm run test:startup
@@ -34,40 +51,28 @@ npm run test:service-host
 step "service host lifecycle smoke"
 npm run test:service-host-lifecycle
 
-
 step "large empty-index smoke"
 npm run test:large-empty-index
 
-step "frontend + packages build"
-npm run build
+step "prepare packaged domain host resources"
+npm run prepare:service-host
+[[ -f src-tauri/resources/collector-service-host/cli.js ]] \
+  || fail "packaged host missing cli.js"
+[[ -f src-tauri/resources/collector-service-host/node || -f src-tauri/resources/collector-service-host/node.exe ]] \
+  || fail "packaged host missing bundled node"
 
-step "prepare release bundle (host + UI)"
-bash scripts/prepare-release-bundle.sh
+step "tauri build"
+npm run tauri build
 
-RELEASE_ROOT="$ROOT/dist/collector-release"
-HOST_RES="$RELEASE_ROOT/collector-service-host"
-UI_DIR="$RELEASE_ROOT/ui"
-[[ -f "$HOST_RES/cli.js" ]] || fail "packaged host missing cli.js at $HOST_RES"
-[[ -f "$HOST_RES/node" || -f "$HOST_RES/node.exe" ]] || fail "packaged host missing bundled node"
-[[ -d "$HOST_RES/node_modules/better-sqlite3" ]] || fail "packaged host missing better-sqlite3"
-[[ -d "$HOST_RES/node_modules/sharp" ]] || fail "packaged host missing sharp"
-[[ -f "$HOST_RES/bin/ffmpeg" || -f "$HOST_RES/bin/ffmpeg.exe" ]] || fail "packaged host missing ffmpeg"
-[[ -f "$HOST_RES/bin/yt-dlp" || -f "$HOST_RES/bin/yt-dlp.exe" ]] || fail "packaged host missing yt-dlp"
-[[ -f "$HOST_RES/collector-cli.js" ]] || fail "packaged host missing collector-cli.js"
-[[ -f "$HOST_RES/collector-mcp.js" ]] || fail "packaged host missing collector-mcp.js"
-[[ -f "$RELEASE_ROOT/collector" ]] || fail "release launcher missing"
-[[ -f "$UI_DIR/index.html" ]] || fail "release UI missing index.html"
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/src-tauri/target}"
+if [[ "$(uname -s)" == "Linux" ]]; then
+  DEB="$(ls -1 "$CARGO_TARGET_DIR"/release/bundle/deb/Collector_*.deb 2>/dev/null | head -1 || true)"
+  [[ -n "$DEB" ]] || fail "Linux .deb missing after tauri build (looked in $CARGO_TARGET_DIR/release/bundle/deb)"
+  step "verify .deb packaging"
+  bash scripts/verify-deb-packaging.sh "$DEB"
+fi
 
-HOST_NODE="$HOST_RES/node"
-[[ -f "$HOST_RES/node.exe" ]] && HOST_NODE="$HOST_RES/node.exe"
-cli_help_out="$("$HOST_NODE" "$HOST_RES/collector-cli.js" 2>&1 || true)"
-echo "$cli_help_out" | grep -qE 'Usage: collector-cli|Service endpoint required' \
-  || fail "collector-cli.js smoke failed: $cli_help_out"
-mcp_help_out="$("$HOST_NODE" "$HOST_RES/collector-mcp.js" 2>&1 || true)"
-echo "$mcp_help_out" | grep -qE 'Host endpoint required|Service endpoint required|base-url|data-dir|COLLECTOR_SERVICE' \
-  || fail "collector-mcp.js smoke failed: $mcp_help_out"
+step "packaged Tauri release smoke"
+node scripts/run-release-smoke.mjs
 
-step "packaged host + UI HTTP smoke"
-node scripts/packaged-release-bundle-smoke.mjs
-
-step "OK: verify:release passed (host+UI archive path, no Tauri)"
+step "OK: verify:release passed (Tauri desktop path)"

@@ -1,0 +1,4 @@
+/target/
+/gen/schemas/
+/resources/collector-service-host/*
+!/resources/collector-service-host/.gitkeep

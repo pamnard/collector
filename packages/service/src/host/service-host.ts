@@ -4,14 +4,13 @@
  *
  * Uses the canonical profile layout (#238).
  *
- * Browser surfaces (#551/#553/#555/#882/#304): always-on POST /api/rpc + WS /api/events +
- * GET/HEAD /media/file, /media/derive, and /export/item-pdf with the same host token.
- * Optional static UI dir + GET /api/ui-bootstrap for packaged browser UI (#555).
+ * Surfaces: always-on POST /api/rpc + WS /api/events +
+ * GET/HEAD /media/file, /media/derive, /export/item-pdf with the same host token,
+ * and POST /api/shutdown for cross-platform clean stop (Tauri shell).
  */
 
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { resolve } from "node:path";
 import type { Subscription } from "@collector/api";
 import type { CollectorProfileLayout } from "@collector/shared";
 import {
@@ -51,12 +50,11 @@ import {
 } from "./http/export-item-pdf-handler.js";
 import { runServiceHostHttpRequest } from "./http/host-request.js";
 import { handleHttpRpc, writeUnauthorized } from "./http/rpc-handler.js";
-import { tryServeStaticUi } from "./http/static-ui.js";
 import { writeJson } from "./http/write-json.js";
 
 export const SERVICE_HOST_READY_PREFIX = "COLLECTOR_SERVICE_READY ";
 
-/** Product default HTTP port for the local domain host (UI stays on :1420). */
+/** Product default HTTP port for the local domain host. */
 export const DEFAULT_SERVICE_HOST_PORT = 1421;
 
 /**
@@ -82,14 +80,14 @@ export interface ServiceHostOptions {
   host?: string;
   /**
    * TCP port. Default {@link DEFAULT_SERVICE_HOST_PORT} (1421).
-   * Pass `0` for an ephemeral OS-assigned port (tests / smokes).
+   * Pass `0` for an ephemeral OS-assigned port (tests / smokes / Tauri).
    */
   port?: number;
   /**
-   * Directory of built browser UI (vite dist). When set, host serves static
-   * files + SPA fallback and exposes GET /api/ui-bootstrap (#555).
+   * Called after a successful authenticated POST /api/shutdown closes the host.
+   * CLI uses this to release the sole-writer lock and exit(0).
    */
-  uiDir?: string;
+  onShutdownRequest?: () => void;
 }
 
 export interface ServiceHost {
@@ -98,33 +96,11 @@ export interface ServiceHost {
   baseUrl: string;
   /** Browser WebSocket URL for push events (#551). */
   wsEventsUrl: string;
-  /** Absolute UI static root when configured (#555). */
-  uiDir: string | null;
   /** Resolved profile layout used by this host. */
   layout: CollectorProfileLayout;
   /** Open + healthy index session. */
   isHealthy: () => boolean;
   close: () => Promise<void>;
-}
-
-function resolveUiDir(uiDir: string | undefined): string | null {
-  if (uiDir === undefined) {
-    return null;
-  }
-  const trimmed = uiDir.trim();
-  if (trimmed.length === 0) {
-    throw new Error("service host uiDir must be a non-empty path when set (#555)");
-  }
-  const absolute = resolve(trimmed);
-  if (!existsSync(absolute) || !statSync(absolute).isDirectory()) {
-    throw new Error(`service host uiDir is not a directory: ${absolute}`);
-  }
-  return absolute;
-}
-
-/** Loopback-only bind hosts may expose unauthenticated UI bootstrap (#555). */
-function isLoopbackBindHost(host: string): boolean {
-  return host === "127.0.0.1" || host === "localhost" || host === "::1";
 }
 
 function resolveHostLayout(options: ServiceHostOptions): CollectorProfileLayout {
@@ -143,7 +119,6 @@ export async function startServiceHost(
   const listenHost = options.host ?? "127.0.0.1";
   const listenPort = resolveServiceHostListenPort(options.port);
   const layout = resolveHostLayout(options);
-  const uiDir = resolveUiDir(options.uiDir);
 
   const runtime = createServiceDomainRuntime(layout);
   await runtime.open();
@@ -180,8 +155,38 @@ export async function startServiceHost(
     vaultsRootResolved = undefined;
   }
 
-  /** Filled after listen; request handlers close over this. */
-  let boundPort = 0;
+  let closed = false;
+  let stopSyncStatusBroadcast: Subscription | null = null;
+  let stopDerivedCatchUpBroadcast: Subscription | null = null;
+  let stopAppSettingsBroadcast: Subscription | null = null;
+  let stopPresentationChangedBroadcast: Subscription | null = null;
+  let stopJobPermanentFailureBroadcast: Subscription | null = null;
+
+  const hostBaseUrlPath = defaultServiceHostBaseUrlPath(layout.dataDir);
+
+  const close = async (): Promise<void> => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    stopSyncStatusBroadcast?.unsubscribe();
+    stopSyncStatusBroadcast = null;
+    stopDerivedCatchUpBroadcast?.unsubscribe();
+    stopDerivedCatchUpBroadcast = null;
+    stopAppSettingsBroadcast?.unsubscribe();
+    stopAppSettingsBroadcast = null;
+    stopPresentationChangedBroadcast?.unsubscribe();
+    stopPresentationChangedBroadcast = null;
+    stopJobPermanentFailureBroadcast?.unsubscribe();
+    stopJobPermanentFailureBroadcast = null;
+    await eventsHub.close();
+    await removeServiceHostTokenFile(hostTokenPath);
+    await removeServiceHostBaseUrlFile(hostBaseUrlPath);
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+    await runtime.close();
+  };
 
   const server: Server = createServer((req, res) => {
     runServiceHostHttpRequest(req, res, async () => {
@@ -207,25 +212,33 @@ export async function startServiceHost(
         return;
       }
 
-      if (req.method === "GET" && url.pathname === "/api/ui-bootstrap") {
-        if (!isLoopbackBindHost(listenHost)) {
-          writeJson(req, res, 403, { ok: false, error: "bootstrap_loopback_only" });
+      if (req.method === "POST" && url.pathname === "/api/shutdown") {
+        if (!isValidBearer(req, hostToken)) {
+          writeUnauthorized(req, res);
           return;
         }
-        if (uiDir === null) {
-          writeJson(req, res, 404, { ok: false, error: "ui_not_configured" });
-          return;
-        }
-        if (boundPort === 0) {
-          writeJson(req, res, 503, { ok: false, error: "not_listening" });
-          return;
-        }
-        const baseUrl = `http://${listenHost}:${boundPort}`;
-        const wsEventsUrl = deriveWsEventsUrl(baseUrl);
-        writeJson(req, res, 200, {
-          baseUrl,
-          token: hostToken,
-          wsEventsUrl,
+        writeJson(
+          req,
+          res,
+          200,
+          { ok: true, shuttingDown: true },
+          { connection: "close" },
+        );
+        // Defer close so the response can flush before the server stops accepting.
+        // closeAllConnections unblocks server.close() if a keep-alive client remains.
+        setImmediate(() => {
+          server.closeAllConnections();
+          void close()
+            .then(() => {
+              options.onShutdownRequest?.();
+            })
+            .catch((error: unknown) => {
+              console.error(
+                "[collector-service] shutdown close failed:",
+                error instanceof Error ? error.message : error,
+              );
+              options.onShutdownRequest?.();
+            });
         });
         return;
       }
@@ -269,10 +282,6 @@ export async function startServiceHost(
         return;
       }
 
-      if (uiDir !== null && tryServeStaticUi(req, res, uiDir, url.pathname)) {
-        return;
-      }
-
       writeJson(req, res, 404, { ok: false, error: "not_found" });
     });
   });
@@ -289,18 +298,10 @@ export async function startServiceHost(
     server.close();
     throw new Error("service host failed to bind a TCP port");
   }
-  boundPort = address.port;
 
   const baseUrl = `http://${listenHost}:${address.port}`;
   const wsEventsUrl = deriveWsEventsUrl(baseUrl);
-  const hostBaseUrlPath = defaultServiceHostBaseUrlPath(layout.dataDir);
   await writeServiceHostBaseUrlFile(hostBaseUrlPath, baseUrl);
-
-  let stopSyncStatusBroadcast: Subscription | null = null;
-  let stopDerivedCatchUpBroadcast: Subscription | null = null;
-  let stopAppSettingsBroadcast: Subscription | null = null;
-  let stopPresentationChangedBroadcast: Subscription | null = null;
-  let stopJobPermanentFailureBroadcast: Subscription | null = null;
 
   const broadcastEvent = (event: string, payload: unknown): void => {
     eventsHub.broadcastEvent(event, payload);
@@ -330,37 +331,11 @@ export async function startServiceHost(
     },
   );
 
-  let closed = false;
-  const close = async (): Promise<void> => {
-    if (closed) {
-      return;
-    }
-    closed = true;
-    stopSyncStatusBroadcast?.unsubscribe();
-    stopSyncStatusBroadcast = null;
-    stopDerivedCatchUpBroadcast?.unsubscribe();
-    stopDerivedCatchUpBroadcast = null;
-    stopAppSettingsBroadcast?.unsubscribe();
-    stopAppSettingsBroadcast = null;
-    stopPresentationChangedBroadcast?.unsubscribe();
-    stopPresentationChangedBroadcast = null;
-    stopJobPermanentFailureBroadcast?.unsubscribe();
-    stopJobPermanentFailureBroadcast = null;
-    await eventsHub.close();
-    await removeServiceHostTokenFile(hostTokenPath);
-    await removeServiceHostBaseUrlFile(hostBaseUrlPath);
-    await new Promise<void>((resolve, reject) => {
-      server.close((err) => (err ? reject(err) : resolve()));
-    });
-    await runtime.close();
-  };
-
   return {
     host: listenHost,
     port: address.port,
     baseUrl,
     wsEventsUrl,
-    uiDir,
     layout,
     isHealthy: () => runtime.isHealthy(),
     close,
@@ -374,7 +349,6 @@ export function formatServiceHostReadyLine(host: ServiceHost): string {
     port: host.port,
     baseUrl: host.baseUrl,
     wsEventsUrl: host.wsEventsUrl,
-    uiDir: host.uiDir,
     dataDir: host.layout.dataDir,
     configDir: host.layout.configDir,
     indexDbPath: host.layout.indexDbPath,

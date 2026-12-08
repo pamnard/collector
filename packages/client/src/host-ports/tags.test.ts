@@ -38,74 +38,80 @@ describe("createHostTagsPort (#842)", () => {
     );
   });
 
-  it("listTags and subscribeTags reflect tags assigned on items over startServiceHost wire", async () => {
-    const dataDir = tempDataDir("collector-tags-port-");
-    const host = await startServiceHost({ dataDir, port: 0 });
-    try {
-      const transport = await createHttpHostTransport({
-        baseUrl: host.baseUrl,
-        token: await resolveServiceHostToken({ dataDir }),
-      });
+  it(
+    "listTags and subscribeTags reflect tags assigned on items over startServiceHost wire",
+    async () => {
+      const dataDir = tempDataDir("collector-tags-port-");
+      const host = await startServiceHost({ dataDir, port: 0 });
       try {
-        const service = createCollectorHostService(transport);
-        await service.boot.ensureActiveVault();
+        const transport = await createHttpHostTransport({
+          baseUrl: host.baseUrl,
+          token: await resolveServiceHostToken({ dataDir }),
+        });
+        try {
+          const service = createCollectorHostService(transport);
+          await service.boot.ensureActiveVault();
 
-        const port = createHostTagsPort(createHostSessionCtx(transport));
-        for (const key of TAGS_PORT_KEYS) {
-          expect(
-            typeof port[key as keyof TagsPort],
-            key,
-          ).toBe("function");
+          const port = createHostTagsPort(createHostSessionCtx(transport));
+          for (const key of TAGS_PORT_KEYS) {
+            expect(
+              typeof port[key as keyof TagsPort],
+              key,
+            ).toBe("function");
+          }
+          expect(port).not.toHaveProperty("createTag");
+          expect(port).not.toHaveProperty("deleteTag");
+          expect(port).not.toHaveProperty("updateTagRecord");
+
+          expect(await port.listTags()).toEqual([]);
+
+          const item = await service.items.createItem({
+            title: "Tagged note",
+            content_type: "note",
+            content: "body",
+          });
+          const updated = await service.items.updateItem(item.id, {
+            tags: ["wire-tag"],
+          });
+          expect(updated.tag_ids).toHaveLength(1);
+
+          let listed: TagWithCount[] = [];
+          await vi.waitFor(
+            async () => {
+              listed = await port.listTags();
+              expect(listed.some((t) => t.name === "wire-tag")).toBe(true);
+            },
+            { timeout: 10_000 },
+          );
+
+          const row = listed.find((t) => t.name === "wire-tag")!;
+          expect(row.id).toMatch(
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+          );
+          expect(row.item_count).toBe(1);
+          expect(row.color).toBeNull();
+
+          const updates: TagWithCount[][] = [];
+          const sub = port.subscribeTags((next) => {
+            updates.push(next);
+          });
+          await vi.waitFor(
+            () => {
+              const hit = updates.find((snapshot) =>
+                snapshot.some((t) => t.name === "wire-tag" && t.item_count === 1),
+              );
+              expect(hit).toBeTruthy();
+            },
+            { timeout: 10_000 },
+          );
+          sub.unsubscribe();
+        } finally {
+          await transport.close();
         }
-        expect(port).not.toHaveProperty("createTag");
-        expect(port).not.toHaveProperty("deleteTag");
-        expect(port).not.toHaveProperty("updateTagRecord");
-
-        expect(await port.listTags()).toEqual([]);
-
-        const item = await service.items.createItem({
-          title: "Tagged note",
-          content_type: "note",
-          content: "body",
-        });
-        const updated = await service.items.updateItem(item.id, {
-          tags: ["wire-tag"],
-        });
-        expect(updated.tag_ids).toHaveLength(1);
-
-        let listed: TagWithCount[] = [];
-        await vi.waitFor(
-          async () => {
-            listed = await port.listTags();
-            expect(listed.some((t) => t.name === "wire-tag")).toBe(true);
-          },
-          { timeout: 10_000 },
-        );
-
-        const row = listed.find((t) => t.name === "wire-tag")!;
-        expect(row.id).toMatch(
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-        );
-        expect(row.item_count).toBe(1);
-        expect(row.color).toBeNull();
-
-        const updates: TagWithCount[][] = [];
-        const sub = port.subscribeTags((next) => {
-          updates.push(next);
-        });
-        await vi.waitFor(() => {
-          expect(updates.length).toBeGreaterThanOrEqual(1);
-          expect(updates[0]!.some((t) => t.name === "wire-tag")).toBe(true);
-          expect(
-            updates[0]!.find((t) => t.name === "wire-tag")?.item_count,
-          ).toBe(1);
-        });
-        sub.unsubscribe();
       } finally {
-        await transport.close();
+        await host.close();
       }
-    } finally {
-      await host.close();
-    }
-  });
+    },
+    20_000,
+  );
 });

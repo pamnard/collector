@@ -20,65 +20,42 @@ vi.mock("../utils/asset-src", () => ({
     setHostMediaCredentials(...args),
 }));
 
+const isTauri = vi.fn(() => false);
+const invoke = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => isTauri(),
+  invoke: (...args: unknown[]) => invoke(...args),
+}));
+
 import { bootstrapServiceModeCutover } from "./service-mode-bootstrap";
 
-describe("bootstrapServiceModeCutover (#551 / #555)", () => {
-  const env = import.meta.env as {
-    VITE_COLLECTOR_SERVICE_BASE_URL?: string;
-    VITE_COLLECTOR_SERVICE_TOKEN?: string;
-  };
-
+describe("bootstrapServiceModeCutover (Tauri-only)", () => {
   beforeEach(() => {
     setCollectorService.mockReset();
     createHttpUiCutover.mockClear();
     setHostMediaCredentials.mockClear();
-    delete env.VITE_COLLECTOR_SERVICE_BASE_URL;
-    delete env.VITE_COLLECTOR_SERVICE_TOKEN;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(null, { status: 404 })),
-    );
+    isTauri.mockReset();
+    invoke.mockReset();
+    isTauri.mockReturnValue(false);
   });
 
-  it("returns web when Vite host env empty and bootstrap missing", async () => {
-    await expect(bootstrapServiceModeCutover()).resolves.toBe("web");
+  it("fails outside Tauri", async () => {
+    await expect(bootstrapServiceModeCutover()).rejects.toThrow(/desktop shell/);
     expect(setCollectorService).not.toHaveBeenCalled();
-    expect(createHttpUiCutover).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
   });
 
-  it("installs HTTP host when both Vite env vars are set (#551)", async () => {
-    env.VITE_COLLECTOR_SERVICE_BASE_URL = "http://127.0.0.1:9876";
-    env.VITE_COLLECTOR_SERVICE_TOKEN = "test-token";
-    await expect(bootstrapServiceModeCutover()).resolves.toBe("host");
-    expect(createHttpUiCutover).toHaveBeenCalledWith(
-      "http://127.0.0.1:9876",
-      "test-token",
-    );
-    expect(setHostMediaCredentials).toHaveBeenCalledWith(
-      "http://127.0.0.1:9876",
-      "test-token",
-    );
-    expect(setCollectorService).toHaveBeenCalled();
-  });
-
-  it("fails fast when exactly one Vite host env is set (#551)", async () => {
-    env.VITE_COLLECTOR_SERVICE_BASE_URL = "http://127.0.0.1:9876";
-    await expect(bootstrapServiceModeCutover()).rejects.toThrow(/#551/);
-    expect(setCollectorService).not.toHaveBeenCalled();
-  });
-
-  it("installs HTTP host from /api/ui-bootstrap (#555)", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        Response.json({
-          baseUrl: "http://127.0.0.1:4455",
-          token: "boot-token",
-          wsEventsUrl: "ws://127.0.0.1:4455/api/events",
-        }),
-      ),
-    );
-    await expect(bootstrapServiceModeCutover()).resolves.toBe("host");
+  it("installs HTTP host from get_host_connection", async () => {
+    isTauri.mockReturnValue(true);
+    invoke.mockResolvedValue({
+      baseUrl: "http://127.0.0.1:4455",
+      token: "boot-token",
+      wsEventsUrl: "ws://127.0.0.1:4455/api/events",
+      dataDir: "/tmp/data",
+      configDir: "/tmp/config",
+    });
+    await expect(bootstrapServiceModeCutover()).resolves.toBeUndefined();
+    expect(invoke).toHaveBeenCalledWith("get_host_connection");
     expect(createHttpUiCutover).toHaveBeenCalledWith(
       "http://127.0.0.1:4455",
       "boot-token",
@@ -90,12 +67,18 @@ describe("bootstrapServiceModeCutover (#551 / #555)", () => {
     expect(setCollectorService).toHaveBeenCalled();
   });
 
-  it("fails loudly when ui-bootstrap returns non-404 error (#555)", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(null, { status: 503 })),
+  it("fails when get_host_connection omits credentials", async () => {
+    isTauri.mockReturnValue(true);
+    invoke.mockResolvedValue({
+      baseUrl: "",
+      token: "",
+      wsEventsUrl: "",
+      dataDir: "",
+      configDir: "",
+    });
+    await expect(bootstrapServiceModeCutover()).rejects.toThrow(
+      /empty baseUrl\/token/,
     );
-    await expect(bootstrapServiceModeCutover()).rejects.toThrow(/ui-bootstrap/);
     expect(setCollectorService).not.toHaveBeenCalled();
   });
 });

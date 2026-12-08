@@ -98,10 +98,22 @@ const FLOWCHART = {
   diagramPadding: 12,
 };
 
-function buildThemeVariables(
-  palette: typeof MERMAID_EDITORIAL_LIGHT,
-  darkMode: boolean,
-) {
+type EditorialPalette = {
+  readonly paper: string;
+  readonly toolbar: string;
+  readonly ink: string;
+  readonly muted: string;
+  readonly nodeFill: string;
+  readonly nodeBorder: string;
+  readonly clusterFill: string;
+  readonly clusterBorder: string;
+  readonly accent: string;
+  readonly accentFill: string;
+  readonly edgeLabelBg: string;
+  readonly edgeLabelInk: string;
+};
+
+function buildThemeVariables(palette: EditorialPalette, darkMode: boolean) {
   return {
     darkMode,
     background: palette.paper,

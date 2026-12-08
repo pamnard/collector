@@ -28,6 +28,12 @@ export default defineConfig({
       "src/lib/related-semantic-items.test.ts",
       "src/lib/resolve-drop-target-folder.test.ts",
       "src/hooks/item-leaving-after-delete.test.ts",
+      // Vitest suites only (node:test files stay on `node --test` / orphan-guard).
+      "src/services/collector-client.test.ts",
+      "src/services/mcp-setup.test.ts",
+      "src/services/service-mode-bootstrap.test.ts",
+      "src/utils/asset-src.test.ts",
+      "src/utils/youtube-thumbnail.test.ts",
     ],
     setupFiles: ["src/test/setup-rtl.ts"],
     css: false,

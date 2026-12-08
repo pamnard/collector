@@ -3,8 +3,8 @@
  * CLI entry for Collector service domain host (#151/#152/#237/#554).
  *
  * Usage:
- *   node packages/service/dist/host/cli.js serve --data-dir <dir> [--config-dir <dir>] [--port 1421] [--host 127.0.0.1] [--ui-dir <path>]
- *   `--port 0` = ephemeral (tests/smokes). Default port is DEFAULT_SERVICE_HOST_PORT (1421).
+ *   node packages/service/dist/host/cli.js serve --data-dir <dir> [--config-dir <dir>] [--port 1421] [--host 127.0.0.1]
+ *   `--port 0` = ephemeral (tests/smokes / Tauri). Default port is DEFAULT_SERVICE_HOST_PORT (1421).
  *
  * Layout (#238): production passes --config-dir when profile dirs are split.
  * Omitting --config-dir uses self-contained `{dataDir}/config` + `{dataDir}/collector.db`.
@@ -12,10 +12,8 @@
  * Sole-writer (#554): acquires `{data-dir}/collector-service.lock` before opening
  * SQLite. Second live host on the same data-dir exits loudly (code 3).
  *
- * `--ui-dir` (#555): serve packaged browser UI + GET /api/ui-bootstrap.
- *
- * Prints `COLLECTOR_SERVICE_READY {...}` when listening, then waits for SIGINT/SIGTERM.
- * Out-of-band smokes and `npm run dev:host` call this directly.
+ * Prints `COLLECTOR_SERVICE_READY {...}` when listening, then waits for
+ * SIGINT/SIGTERM or authenticated POST /api/shutdown.
  */
 
 import {
@@ -31,7 +29,7 @@ import {
 
 function usage(): never {
   console.error(
-    `Usage: collector-service serve --data-dir <path> [--config-dir <path>] [--port ${DEFAULT_SERVICE_HOST_PORT}] [--host 127.0.0.1] [--ui-dir <path>]`,
+    `Usage: collector-service serve --data-dir <path> [--config-dir <path>] [--port ${DEFAULT_SERVICE_HOST_PORT}] [--host 127.0.0.1]`,
   );
   process.exit(2);
 }
@@ -57,12 +55,18 @@ async function main(argv: string[]): Promise<void> {
     process.exit(2);
   }
 
+  if (rest.includes("--ui-dir")) {
+    console.error(
+      "collector-service: --ui-dir removed; UI is served by the Tauri shell",
+    );
+    process.exit(2);
+  }
+
   const dataDir = readArg(rest, "--data-dir");
   if (!dataDir) {
     usage();
   }
   const configDir = readArg(rest, "--config-dir");
-  const uiDir = readArg(rest, "--ui-dir");
 
   const portRaw = readArg(rest, "--port");
   const host = readArg(rest, "--host") ?? "127.0.0.1";
@@ -93,21 +97,37 @@ async function main(argv: string[]): Promise<void> {
   };
   process.on("exit", releaseLock);
 
+  let shuttingDown = false;
+  const finishExit = (code: number) => {
+    process.off("exit", releaseLock);
+    lock.release();
+    process.exit(code);
+  };
+
   const service = await startServiceHost({
     dataDir,
     ...(configDir === undefined ? {} : { configDir }),
-    ...(uiDir === undefined ? {} : { uiDir }),
     host,
     port,
+    onShutdownRequest: () => {
+      if (shuttingDown) {
+        return;
+      }
+      shuttingDown = true;
+      console.error("[collector-service] shutting down (api/shutdown)");
+      finishExit(0);
+    },
   });
   console.log(formatServiceHostReadyLine(service));
 
   const shutdown = async (signal: string) => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
     console.error(`[collector-service] shutting down (${signal})`);
-    process.off("exit", releaseLock);
     await service.close();
-    lock.release();
-    process.exit(0);
+    finishExit(0);
   };
 
   process.once("SIGINT", () => {

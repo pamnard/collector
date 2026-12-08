@@ -1,11 +1,16 @@
 /**
- * CORS helpers for browser UI → local domain host (#551).
- * Reflect Origin when hostname is localhost or 127.0.0.1.
+ * CORS helpers for local UI → domain host (#551).
+ * Reflect Origin when hostname is localhost, 127.0.0.1, or tauri.localhost
+ * (Windows WebView2 uses http(s)://tauri.localhost).
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1"]);
+const LOCAL_HOSTNAMES = new Set([
+  "localhost",
+  "127.0.0.1",
+  "tauri.localhost",
+]);
 
 export function isLocalBrowserOrigin(origin: string | undefined): boolean {
   if (!origin) {
@@ -19,7 +24,7 @@ export function isLocalBrowserOrigin(origin: string | undefined): boolean {
   }
 }
 
-/** Headers to merge into HTTP responses when Origin is a local Vite UI. */
+/** Headers to merge into HTTP responses when Origin is a local UI. */
 export function corsHeadersForRequest(
   req: IncomingMessage,
 ): Record<string, string> {

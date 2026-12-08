@@ -8,9 +8,11 @@
  */
 
 import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { ClosableSqlExecutor } from "../index-boot.js";
+import { resolveServiceHostDir } from "./node-cover.js";
 
 type Pending = {
   resolve: (value: unknown) => void;
@@ -27,15 +29,36 @@ type WorkerResponse =
   | { id: number; ok: true; result?: unknown }
   | { id: number; ok: false; error: WorkerErrorPayload };
 
-function workerScriptUrl(): URL {
-  const url = new URL("./node-sql-worker.mjs", import.meta.url);
-  const path = fileURLToPath(url);
+/**
+ * Resolve `node-sql-worker.mjs` next to the host module / packaged cli.js (#441).
+ */
+export function resolveNodeSqlWorkerPath(input: {
+  metaUrl?: string;
+  argv1?: string | undefined;
+  execPath?: string;
+}): string {
+  const dir = resolveServiceHostDir({
+    metaUrl: input.metaUrl,
+    argv1: input.argv1,
+    execPath: input.execPath ?? process.execPath,
+  });
+  const path = join(dir, "node-sql-worker.mjs");
   if (!existsSync(path)) {
     throw new Error(
-      `SQLite worker script not found at ${path} (build must copy node-sql-worker.mjs into dist/host)`,
+      `SQLite worker script not found at ${path}. Build must copy node-sql-worker.mjs next to cli.js / dist/host.`,
     );
   }
-  return url;
+  return path;
+}
+
+function workerScriptUrl(): URL {
+  return pathToFileURL(
+    resolveNodeSqlWorkerPath({
+      metaUrl: import.meta.url,
+      argv1: process.argv[1],
+      execPath: process.execPath,
+    }),
+  );
 }
 
 function reconstructWorkerError(payload: WorkerErrorPayload): Error {

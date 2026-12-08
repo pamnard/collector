@@ -1,6 +1,6 @@
 /**
- * Browser/dev URLs stay as-is; absolute disk paths go through host `/media/file`
- * when the UI is dialed to a real domain host (#553 / #555).
+ * Absolute disk paths go through host `/media/file` when the UI is dialed
+ * to a real domain host.
  *
  * Do NOT treat every path starting with `/` as a web URL — on Linux absolute
  * filesystem paths look like `/home/...` and must use the media endpoint.
@@ -9,19 +9,20 @@
  * and `/media/derive` URLs (already localized) may be http(s).
  */
 
-import { readViteCollectorServiceEnv } from "../services/vite-collector-service-env.ts";
 import { buildHostMediaFileUrl } from "@collector/shared";
 
 export { buildHostMediaFileUrl } from "@collector/shared";
 
 let runtimeHostMedia: { baseUrl: string; token: string } | null = null;
 
-/** Set when HTTP host cutover succeeds (Vite env or /api/ui-bootstrap). */
+/** Set when host cutover succeeds (Tauri get_host_connection). */
 export function setHostMediaCredentials(baseUrl: string, token: string): void {
   const trimmedBase = baseUrl.trim().replace(/\/+$/, "");
   const trimmedToken = token.trim();
   if (!trimmedBase || !trimmedToken) {
-    throw new Error("setHostMediaCredentials requires non-empty baseUrl and token (#555)");
+    throw new Error(
+      "setHostMediaCredentials requires non-empty baseUrl and token",
+    );
   }
   runtimeHostMedia = { baseUrl: trimmedBase, token: trimmedToken };
 }
@@ -30,19 +31,12 @@ export function clearHostMediaCredentials(): void {
   runtimeHostMedia = null;
 }
 
-/** Active host dial credentials (runtime override or Vite env). */
+/** Active host dial credentials set at bootstrap. */
 export function getHostMediaCredentials(): {
   baseUrl: string;
   token: string;
 } | null {
-  if (runtimeHostMedia) {
-    return runtimeHostMedia;
-  }
-  const { baseUrl, token } = readViteCollectorServiceEnv();
-  if (baseUrl.length === 0 || token.length === 0) {
-    return null;
-  }
-  return { baseUrl, token };
+  return runtimeHostMedia;
 }
 
 /** Host `/media/file` or `/media/derive` URLs only — caller already knows this is http(s). */

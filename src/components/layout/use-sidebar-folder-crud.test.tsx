@@ -70,7 +70,7 @@ describe("useSidebarFolderCrud", () => {
     const { result } = renderHook(
       () =>
         useSidebarFolderCrud({
-          activeFilter: { type: "all" },
+          activeFilter: "all",
           onSelect: () => {},
           openCreate: () => {},
           folderTree: [folder("Мемы")],
@@ -107,7 +107,7 @@ describe("useSidebarFolderCrud", () => {
     const { result, rerender } = renderHook(
       ({ folderTree }: { folderTree: FolderTreeNode[] }) =>
         useSidebarFolderCrud({
-          activeFilter: { type: "all" },
+          activeFilter: "all",
           onSelect: () => {},
           openCreate: () => {},
           folderTree,
@@ -139,7 +139,7 @@ describe("useSidebarFolderCrud", () => {
     const { result, rerender } = renderHook(
       ({ folderTree }: { folderTree: FolderTreeNode[] }) =>
         useSidebarFolderCrud({
-          activeFilter: { type: "all" },
+          activeFilter: "all",
           onSelect: () => {},
           openCreate: () => {},
           folderTree,
