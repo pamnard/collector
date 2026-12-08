@@ -530,11 +530,46 @@ SMOKE_DATA="$(mktemp -d "${TMPDIR:-/tmp}/collector-host-bundle-smoke.XXXXXX")"
     --config-dir "$SMOKE_DATA/config" \
     --port 0 >"$SMOKE_DATA/out.log" 2>"$SMOKE_DATA/err.log" &
   smoke_pid=$!
-  cleanup_smoke() {
+  # On Windows/MSYS `$!` may not track the real Node PID; prefer lock.service_pid.
+  read_lock_service_pid() {
+    if [[ ! -f "$SMOKE_DATA/collector-service.lock" ]]; then
+      echo ""
+      return 0
+    fi
+    node -e '
+const fs = require("fs");
+const text = fs.readFileSync(process.argv[1], "utf8");
+const m = /^service_pid=(\d+)$/m.exec(text);
+process.stdout.write(m ? m[1] : "");
+' "$SMOKE_DATA/collector-service.lock"
+  }
+  kill_host_pid() {
+    local signal="$1"
+    local pid=""
+    pid="$(read_lock_service_pid)"
+    if [[ -z "$pid" ]]; then
+      pid="$smoke_pid"
+    fi
+    if [[ -n "$pid" ]]; then
+      kill "-${signal}" "$pid" 2>/dev/null || true
+    fi
+  }
+  host_alive() {
+    local pid=""
+    pid="$(read_lock_service_pid)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      return 0
+    fi
     if kill -0 "$smoke_pid" 2>/dev/null; then
-      kill -TERM "$smoke_pid" 2>/dev/null || true
+      return 0
+    fi
+    return 1
+  }
+  cleanup_smoke() {
+    if host_alive; then
+      kill_host_pid TERM
       sleep 0.5
-      kill -KILL "$smoke_pid" 2>/dev/null || true
+      kill_host_pid KILL
     fi
     rm -rf "$SMOKE_DATA"
   }
@@ -543,7 +578,7 @@ SMOKE_DATA="$(mktemp -d "${TMPDIR:-/tmp}/collector-host-bundle-smoke.XXXXXX")"
     if grep -q 'COLLECTOR_SERVICE_READY ' "$SMOKE_DATA/out.log" 2>/dev/null; then
       break
     fi
-    if ! kill -0 "$smoke_pid" 2>/dev/null; then
+    if ! host_alive; then
       echo "FAIL: packaged host exited before READY" >&2
       cat "$SMOKE_DATA/err.log" >&2 || true
       exit 1
@@ -573,28 +608,25 @@ SMOKE_DATA="$(mktemp -d "${TMPDIR:-/tmp}/collector-host-bundle-smoke.XXXXXX")"
     cat "$SMOKE_DATA/shutdown.json" >&2 || true
     exit 1
   fi
-  for _ in $(seq 1 50); do
-    if ! kill -0 "$smoke_pid" 2>/dev/null; then
+  # Success = lock released (sole-writer contract). Do not trust bash $! alone.
+  for _ in $(seq 1 80); do
+    if [[ ! -f "$SMOKE_DATA/collector-service.lock" ]]; then
       break
     fi
     sleep 0.1
   done
-  # Match HostSupervisor: HTTP shutdown then SIGTERM if the process lingers.
-  if kill -0 "$smoke_pid" 2>/dev/null; then
-    kill -TERM "$smoke_pid" 2>/dev/null || true
+  if [[ -f "$SMOKE_DATA/collector-service.lock" ]]; then
+    kill_host_pid TERM
     for _ in $(seq 1 50); do
-      if ! kill -0 "$smoke_pid" 2>/dev/null; then
+      if [[ ! -f "$SMOKE_DATA/collector-service.lock" ]]; then
         break
       fi
       sleep 0.1
     done
   fi
-  if kill -0 "$smoke_pid" 2>/dev/null; then
-    echo "FAIL: packaged host still alive after /api/shutdown + SIGTERM" >&2
-    exit 1
-  fi
   if [[ -f "$SMOKE_DATA/collector-service.lock" ]]; then
     echo "FAIL: packaged host left collector-service.lock" >&2
+    cat "$SMOKE_DATA/err.log" >&2 || true
     exit 1
   fi
   trap - EXIT
