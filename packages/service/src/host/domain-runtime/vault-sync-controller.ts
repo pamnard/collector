@@ -195,6 +195,8 @@ export function createVaultSyncController(
 
     const promise = (async () => {
       try {
+        // Full sync stays off the folder-mutate/reindex exclusive queue so a
+        // long initial/force sync cannot pin rename UI behind leafBusy.
         const report = await syncVaultIndexFromFilesystem(
           deps.getContext(),
           vaultPath,

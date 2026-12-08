@@ -171,6 +171,7 @@ export type { VaultWatchTarget } from "./vault/vault-watch-path.js";
 export { reconcileIndexFolderPrefixFromFilesystem } from "./vault/folder-prefix-index-sync.js";
 
 export {
+  createAsyncQueue,
   createSingleFlight,
   DISK_ITEM_READ_CONCURRENCY,
   INDEX_SYNC_YIELD_MS,

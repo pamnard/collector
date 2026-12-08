@@ -88,13 +88,16 @@ export function ItemRowActions({
 
   const handleConfirmRename = async (nextTitle: string) => {
     setIsRenaming(true);
-    const updated = await renameItemTitle(alerts, itemId, nextTitle);
-    setIsRenaming(false);
-    if (updated === undefined) {
-      return;
+    try {
+      const updated = await renameItemTitle(alerts, itemId, nextTitle);
+      if (updated === undefined) {
+        return;
+      }
+      setRenameOpen(false);
+      onUpdated?.();
+    } finally {
+      setIsRenaming(false);
     }
-    setRenameOpen(false);
-    onUpdated?.();
   };
 
   const handleConfirmMove = async (folderPath: string) => {

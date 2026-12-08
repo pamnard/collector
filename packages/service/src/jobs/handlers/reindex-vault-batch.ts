@@ -46,40 +46,51 @@ export function createReindexVaultBatchHandler(deps: {
   getContext: () => VaultContext;
   onItemsSynced: (vaultId: string) => void;
   onWatchApplied?: (vaultId: string, vaultPath: string) => void;
+  runExclusiveVaultMutation: <T>(fn: () => Promise<T>) => Promise<T>;
 }): TypedJobHandler<typeof reindexVaultBatchJobType.payload> {
   return async (job): Promise<JobHandlerResult> => {
     const { vaultId, vaultPath, itemIds, folderPaths } = job.payload;
-    const ctx = deps.getContext();
 
-    for (const folderPath of folderPaths) {
-      const report = await reconcileIndexFolderPrefixFromFilesystem(
-        ctx,
-        vaultPath,
-        vaultId,
-        folderPath,
-      );
-      const failure = failFromReport("folder prefix index sync failed", report);
-      if (failure) {
-        return failure;
+    const result = await deps.runExclusiveVaultMutation(async () => {
+      const ctx = deps.getContext();
+
+      for (const folderPath of folderPaths) {
+        const report = await reconcileIndexFolderPrefixFromFilesystem(
+          ctx,
+          vaultPath,
+          vaultId,
+          folderPath,
+        );
+        const failure = failFromReport(
+          "folder prefix index sync failed",
+          report,
+        );
+        if (failure) {
+          return failure;
+        }
       }
-    }
 
-    if (itemIds.length > 0) {
-      const report = await syncIndexItemsFromFilesystem(
-        ctx,
-        vaultPath,
-        vaultId,
-        itemIds,
-      );
-      const failure = failFromReport("targeted index sync failed", report);
-      if (failure) {
-        return failure;
+      if (itemIds.length > 0) {
+        const report = await syncIndexItemsFromFilesystem(
+          ctx,
+          vaultPath,
+          vaultId,
+          itemIds,
+        );
+        const failure = failFromReport("targeted index sync failed", report);
+        if (failure) {
+          return failure;
+        }
       }
-    }
 
-    deps.onItemsSynced(vaultId);
-    deps.onWatchApplied?.(vaultId, vaultPath);
-    return { status: "ok" };
+      return { status: "ok" as const };
+    });
+
+    if (result.status === "ok") {
+      deps.onItemsSynced(vaultId);
+      deps.onWatchApplied?.(vaultId, vaultPath);
+    }
+    return result;
   };
 }
 

@@ -42,6 +42,11 @@ export interface TagsFoldersServiceDeps {
     vaultId: string,
     listener: VaultSyncBatchListener,
   ) => () => void;
+  /**
+   * Serialize disk+index path mutators against reindexVaultBatch / full sync
+   * so watcher reconcile cannot race rewriteItemIds.
+   */
+  runExclusiveVaultMutation: <T>(fn: () => Promise<T>) => Promise<T>;
   syncRepublishThrottleMs?: number;
   onVaultPresentationChanged?: (
     payload: VaultPresentationChangedPayload,
@@ -294,12 +299,12 @@ export function createTagsFoldersService(
   // Folder / item-path mutators must finish disk + index rewrite before
   // kickoffVaultIndexSync (and layout guard). Kicking sync first races
   // rewriteItemIds → UNIQUE Items.id while the UI still shows busy (#758).
+  // Exclusive queue holds only the mutate+rewrite window — not kickoff —
+  // so a waiting reindexVaultBatch cannot deadlock inside the lock.
   const createFolder = async (folderPath: string): Promise<string> => {
     const { vault, path } = await deps.resolveActiveVault();
-    const created = await createFolderOnVault(
-      deps.getContext(),
-      path,
-      folderPath,
+    const created = await deps.runExclusiveVaultMutation(() =>
+      createFolderOnVault(deps.getContext(), path, folderPath),
     );
     deps.kickoffVaultIndexSync(vault.id, path);
     deps.onVaultPresentationChanged?.({
@@ -315,12 +320,14 @@ export function createTagsFoldersService(
     newPath: string,
   ): Promise<string> => {
     const { vault, path } = await deps.resolveActiveVault();
-    const renamed = await renameFolderOnVault(
-      deps.getContext(),
-      path,
-      vault.id,
-      oldPath,
-      newPath,
+    const renamed = await deps.runExclusiveVaultMutation(() =>
+      renameFolderOnVault(
+        deps.getContext(),
+        path,
+        vault.id,
+        oldPath,
+        newPath,
+      ),
     );
     deps.kickoffVaultIndexSync(vault.id, path);
     deps.onVaultPresentationChanged?.({
@@ -333,7 +340,9 @@ export function createTagsFoldersService(
 
   const deleteFolder = async (folderPath: string): Promise<void> => {
     const { vault, path } = await deps.resolveActiveVault();
-    await deleteFolderOnVault(deps.getContext(), path, vault.id, folderPath);
+    await deps.runExclusiveVaultMutation(() =>
+      deleteFolderOnVault(deps.getContext(), path, vault.id, folderPath),
+    );
     deps.kickoffVaultIndexSync(vault.id, path);
     deps.onVaultPresentationChanged?.({
       vaultId: vault.id,
@@ -348,12 +357,14 @@ export function createTagsFoldersService(
   ): Promise<ItemFile> => {
     const { vault, path } = await deps.resolveActiveVault();
     const fromFolderPath = folderPathFromItemPath(itemId);
-    const moved = await moveItemToFolder(
-      deps.getContext(),
-      path,
-      vault.id,
-      itemId,
-      folderPath,
+    const moved = await deps.runExclusiveVaultMutation(() =>
+      moveItemToFolder(
+        deps.getContext(),
+        path,
+        vault.id,
+        itemId,
+        folderPath,
+      ),
     );
     deps.kickoffVaultIndexSync(vault.id, path);
     deps.onVaultPresentationChanged?.({

@@ -128,7 +128,12 @@ export function SidebarCollections({
   const { openCreate } = useShell();
   const folders = useFolderTree(vaultRevision);
   const activeKey = navFilterKey(activeFilter);
-  const crud = useSidebarFolderCrud({ activeFilter, onSelect, openCreate });
+  const crud = useSidebarFolderCrud({
+    activeFilter,
+    onSelect,
+    openCreate,
+    folderTree: folders,
+  });
 
   return (
     <div className="flex flex-col gap-1">

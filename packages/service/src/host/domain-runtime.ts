@@ -6,6 +6,7 @@
  */
 
 import {
+  createAsyncQueue,
   SqlVaultIndexStore,
   migrateLegacyUnifiedProfileLayout,
 } from "@collector/core";
@@ -335,6 +336,11 @@ export function createServiceDomainRuntime(
     await indexBoot.ensureHealthy();
   }
 
+  // Serialize folder path mutators with watcher reindexVaultBatch so
+  // rewriteItemIds cannot race reconcileIndexFolderPrefixFromFilesystem.
+  // Full vaultIndexSync stays off this queue — a long sync must not pin rename UI.
+  const runExclusiveVaultMutation = createAsyncQueue().enqueue;
+
   const vaultSyncController = createVaultSyncController({
     getContext,
     vaultIndexSyncStatus,
@@ -364,6 +370,7 @@ export function createServiceDomainRuntime(
     onWatchApplied: (vaultId, vaultPath) => {
       vaultLayoutGuard.schedule(vaultId, vaultPath);
     },
+    runExclusiveVaultMutation,
   });
 
   const domainServices = createDomainServices({
@@ -376,6 +383,7 @@ export function createServiceDomainRuntime(
     dashboardSnapshot,
     vaultFsWatcher,
     vaultSync: vaultSyncController,
+    runExclusiveVaultMutation,
     vaultPresentationChanged,
     requireJobs,
     jobPermanentFailure,

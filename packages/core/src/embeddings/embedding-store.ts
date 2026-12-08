@@ -133,21 +133,26 @@ export async function rewriteItemEmbeddingId(
   if (oldId === newId) {
     return;
   }
-  await rewriteItemEmbeddingIds(db, [{ oldId, newId }]);
+  const modelIds = await rewriteItemEmbeddingIds(db, [{ oldId, newId }]);
+  for (const modelId of modelIds) {
+    await rebuildAllFolderCentroids(db, modelId);
+  }
 }
 
 /**
  * Rebind embedding PKs for many items in shared SELECT/DELETE/INSERT round-trips.
+ * Does not rebuild folder centroids — callers rebuild after related item rows settle.
  * Requires disjoint old/new id sets (no swap/chain/duplicate targets). Callers with
  * overlapping mappings must rewrite one item at a time via rewriteItemEmbeddingId.
+ * Returns the model ids touched by remapped rows (empty when nothing moved).
  */
 export async function rewriteItemEmbeddingIds(
   db: SqlEmbeddingDb,
   mappings: Array<{ oldId: string; newId: string }>,
-): Promise<void> {
+): Promise<string[]> {
   const active = mappings.filter((mapping) => mapping.oldId !== mapping.newId);
   if (active.length === 0) {
-    return;
+    return [];
   }
   if (mappingsHaveOverlappingIds(active)) {
     throw new Error(
@@ -169,7 +174,7 @@ export async function rewriteItemEmbeddingIds(
     oldIds,
   );
   if (rows.length === 0) {
-    return;
+    return [];
   }
 
   await db.execute(
@@ -233,10 +238,5 @@ export async function rewriteItemEmbeddingIds(
     );
   }
 
-  // Folder paths / item ids may have changed with the rewrite — rebuild
-  // centroids for every model touched by this batch.
-  const modelIds = [...new Set(remapped.map((row) => row.modelId))];
-  for (const modelId of modelIds) {
-    await rebuildAllFolderCentroids(db, modelId);
-  }
+  return [...new Set(remapped.map((row) => row.modelId))];
 }

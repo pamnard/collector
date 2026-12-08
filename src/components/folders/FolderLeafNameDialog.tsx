@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -34,14 +34,27 @@ export function FolderLeafNameDialog({
   onConfirm,
 }: FolderLeafNameDialogProps) {
   const [value, setValue] = useState(initialValue);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (open) {
       setValue(initialValue);
+    } else {
+      submittingRef.current = false;
     }
   }, [open, initialValue]);
 
+  useEffect(() => {
+    if (!busy) {
+      submittingRef.current = false;
+    }
+  }, [busy]);
+
   const confirm = () => {
+    if (busy || submittingRef.current || !value.trim()) {
+      return;
+    }
+    submittingRef.current = true;
     onConfirm(value);
   };
 

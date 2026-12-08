@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { FolderTreeNode } from "@collector/core";
 import {
   useAlerts,
   useDismissAlertsOnUnmount,
@@ -19,6 +20,8 @@ export type UseSidebarFolderCrudInput = {
   activeFilter: NavFilter;
   onSelect: (filter: NavFilter) => void;
   openCreate: (folderPath?: string) => void;
+  /** Live sidebar tree — used to close a leaf dialog whose path vanished. */
+  folderTree: FolderTreeNode[];
 };
 
 export type UseSidebarFolderCrudResult = {
@@ -48,10 +51,26 @@ export type UseSidebarFolderCrudResult = {
   handleConfirmDelete: (folderPath: string) => Promise<void>;
 };
 
+export function folderTreeContainsPath(
+  tree: FolderTreeNode[],
+  folderPath: string,
+): boolean {
+  for (const node of tree) {
+    if (node.path === folderPath) {
+      return true;
+    }
+    if (folderTreeContainsPath(node.children, folderPath)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function useSidebarFolderCrud({
   activeFilter,
   onSelect,
   openCreate,
+  folderTree,
 }: UseSidebarFolderCrudInput): UseSidebarFolderCrudResult {
   const alerts = useAlerts();
   const [moveSourcePath, setMoveSourcePath] = useState<string | null>(null);
@@ -62,8 +81,22 @@ export function useSidebarFolderCrud({
   const [leafBusy, setLeafBusy] = useState(false);
   const [deleteSourcePath, setDeleteSourcePath] = useState<string | null>(null);
   const [isDeletingFolder, setIsDeletingFolder] = useState(false);
+  const leafSubmittingRef = useRef(false);
 
   useDismissAlertsOnUnmount(SIDEBAR_FOLDER_ALERT_IDS);
+
+  useEffect(() => {
+    if (leafBusy || leafDialog === null) {
+      return;
+    }
+    // Empty tree is still loading / wiped — do not treat as "path gone".
+    if (folderTree.length === 0) {
+      return;
+    }
+    if (!folderTreeContainsPath(folderTree, leafDialog.path)) {
+      setLeafDialog(null);
+    }
+  }, [folderTree, leafBusy, leafDialog]);
 
   const handleFolderAction = (id: FolderActionId, path: string) => {
     if (id === "new-note") {
@@ -104,42 +137,63 @@ export function useSidebarFolderCrud({
     });
   };
 
+  const runLeafSubmit = async (
+    work: () => Promise<string | undefined>,
+    onSuccess: (newPath: string) => void,
+  ): Promise<void> => {
+    if (leafSubmittingRef.current) {
+      return;
+    }
+    leafSubmittingRef.current = true;
+    setLeafBusy(true);
+    try {
+      const newPath = await work();
+      if (newPath === undefined) {
+        return;
+      }
+      onSuccess(newPath);
+    } finally {
+      leafSubmittingRef.current = false;
+      setLeafBusy(false);
+    }
+  };
+
   const handleConfirmRename = async (
     folderPath: string,
     newLeafName: string,
   ) => {
-    setLeafBusy(true);
-    const newPath = await confirmRenameFolder({
-      alerts,
-      activeFilter,
-      onSelect,
-      folderPath,
-      newLeafName,
-    });
-    setLeafBusy(false);
-    if (newPath === undefined) {
-      return;
-    }
-    setLeafDialog(null);
+    await runLeafSubmit(
+      () =>
+        confirmRenameFolder({
+          alerts,
+          activeFilter,
+          onSelect,
+          folderPath,
+          newLeafName,
+        }),
+      () => {
+        setLeafDialog(null);
+      },
+    );
   };
 
   const handleConfirmCreateChild = async (
     parentPath: string,
     leafName: string,
   ) => {
-    setLeafBusy(true);
-    const newPath = await confirmCreateChildFolder({
-      alerts,
-      onSelect,
-      parentPath,
-      leafName,
-    });
-    setLeafBusy(false);
-    if (newPath === undefined) {
-      return;
-    }
-    setLeafDialog(null);
-    setCreateFolderOpen(false);
+    await runLeafSubmit(
+      () =>
+        confirmCreateChildFolder({
+          alerts,
+          onSelect,
+          parentPath,
+          leafName,
+        }),
+      () => {
+        setLeafDialog(null);
+        setCreateFolderOpen(false);
+      },
+    );
   };
 
   const handleConfirmDelete = async (folderPath: string) => {
