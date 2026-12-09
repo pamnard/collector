@@ -1,18 +1,18 @@
 export type ItemDetailMode = "view" | "form" | "source";
 
-export type ItemChromeBreadcrumbState =
-  | { status: "loading" }
-  | {
-      status: "ready";
-      folderPath: string;
-      title: string;
-      idCopyFeedback: "copied" | "failed" | null;
-      copyReady: boolean;
-      isSaving: boolean;
-      onCopyId: () => void;
-    };
+/**
+ * Address-bar chrome for `/item/*`.
+ * `title === null` → only the title slot pulses (cold open); folder + copy stay live.
+ */
+export type ItemChromeBreadcrumbState = {
+  folderPath: string;
+  title: string | null;
+  idCopyFeedback: "copied" | "failed" | null;
+  copyReady: boolean;
+  onCopyId: () => void;
+};
 
-/** Ready-item stub published into item chrome (header / bottom chrome). */
+/** Item stub for chrome (route or ready). */
 export type ItemChromeItemRef = {
   id: string;
   title: string;
@@ -20,13 +20,15 @@ export type ItemChromeItemRef = {
 };
 
 export type ItemChromeDomain = {
+  /** Route item id this publish belongs to (set even when item is null). */
+  itemId: string;
   status: "loading" | "ready" | "error";
   item: ItemChromeItemRef | null;
+  /** True once form values exist (mode switches that need body). */
+  formReady: boolean;
   mode: ItemDetailMode;
-  idCopyFeedback: "copied" | "failed" | null;
   isSaving: boolean;
   isDeleting: boolean;
-  onCopyId: () => void;
   onView: () => void;
   onForm: () => void;
   onSource: () => void;

@@ -12,6 +12,7 @@ export const ITEM_LINT_BUSY_ID = "item-lint-busy";
 export const ITEM_LINT_ERROR_ID = "item-lint-error";
 export const ITEM_IMPORT_BUSY_ID = "item-import-busy";
 export const ITEM_IMPORT_ERROR_ID = "item-import-error";
+export const ITEM_COPY_ALERT_ID = "item-copy-feedback";
 export const ITEM_IMPORT_NOTHING_MESSAGE =
   "Нечего импортировать: в заметке нет подходящих ссылок";
 

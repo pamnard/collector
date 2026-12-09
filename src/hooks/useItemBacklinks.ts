@@ -7,6 +7,7 @@ import {
 import type { ItemChromeItemRef } from "../components/layout/item-chrome/types";
 import { useShell } from "../components/layout/AppLayout";
 import { filterOutItemId } from "../lib/dashboard-commit";
+import { rememberTitles } from "../lib/item-known-preview";
 import {
   shouldReportFooterLinkError,
 } from "./item-leaving-after-delete";
@@ -59,6 +60,9 @@ export function useItemBacklinks(
         if (controller.signal.aborted) {
           return;
         }
+        rememberTitles(
+          result.map((source) => ({ id: source.id, title: source.title })),
+        );
         setBacklinks(result);
       } catch (err: unknown) {
         const message = errorMessage(err);

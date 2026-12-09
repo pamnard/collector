@@ -198,7 +198,17 @@ describe("applyItemDetailIdentityChange", () => {
     });
   });
 
-  it("on first load: item cleared and edit session reset to view", () => {
+  it("on first load: seeds known item when present and resets edit session", async () => {
+    const { rememberItems, clearItemKnownPreview } = await import(
+      "../../lib/item-known-preview"
+    );
+    clearItemKnownPreview();
+    const seeded = {
+      id: "first/note.md",
+      title: "Seeded",
+    } as ItemFile;
+    rememberItems([seeded]);
+
     const {
       outcome,
       setItem,
@@ -221,6 +231,51 @@ describe("applyItemDetailIdentityChange", () => {
     const changed = applyItemDetailIdentityChange({
       previousId: undefined,
       nextId: "first/note.md",
+      setItem,
+      setContent,
+      setFormValues,
+      setItemTagNames,
+      setMode,
+      setSourceText,
+      setSourceBaseline,
+    });
+
+    expect(changed).toBe(true);
+    expect(outcome.item).toEqual(seeded);
+    expect(outcome).toMatchObject({
+      content: null,
+      formValues: null,
+      itemTagNames: [],
+      mode: "view",
+      sourceText: null,
+      sourceBaseline: null,
+    });
+    clearItemKnownPreview();
+  });
+
+  it("on first load without known preview: item null and edit session reset", () => {
+    const {
+      outcome,
+      setItem,
+      setContent,
+      setFormValues,
+      setItemTagNames,
+      setMode,
+      setSourceText,
+      setSourceBaseline,
+    } = captureEditSession({
+      item: { id: "stale" } as ItemFile,
+      content: "stale",
+      formValues: { title: "stale", tags: ["x"] } as ItemFormValues,
+      itemTagNames: ["x"],
+      mode: "form",
+      sourceText: "leftover",
+      sourceBaseline: "leftover baseline",
+    });
+
+    const changed = applyItemDetailIdentityChange({
+      previousId: undefined,
+      nextId: "cold/note.md",
       setItem,
       setContent,
       setFormValues,

@@ -26,6 +26,7 @@ import {
   nextItemPruneSignal,
   type ItemPruneSignal,
 } from "./useItemPruneEffect";
+import { forgetKnownItem } from "../lib/item-known-preview";
 import {
   createCoalescedVaultRevisionBump,
   createTrailingPresentationBatch,
@@ -172,6 +173,7 @@ export function useVaultShell(): UseVaultShellResult {
 
   const pruneItem = useCallback((itemId: string) => {
     dashboardPruneRef.current(itemId);
+    forgetKnownItem(itemId);
     setItemPruneSignal((previous) => nextItemPruneSignal(previous, itemId));
   }, []);
 

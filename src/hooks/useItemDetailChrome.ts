@@ -18,10 +18,12 @@ import {
 import { liveCallback } from "../lib/live-callback";
 import { useItemImportFlow } from "./useItemImportFlow";
 
-export const ITEM_COPY_ALERT_ID = "item-copy-feedback";
-
 export type UseItemDetailChromeInput = {
+  /** Route item id for this detail page (required to bind chrome domain). */
+  itemId: string;
   item: ItemFile | null;
+  /** Form session ready for mode switches that need body. */
+  formReady: boolean;
   error: string | null;
   mode: ItemDetailMode;
   isSaving: boolean;
@@ -45,8 +47,6 @@ export type UseItemDetailChromeResult = {
   importCandidates: ExtractCandidate[];
   importBusy: boolean;
   confirmImport: (candidate: ExtractCandidate) => Promise<void>;
-  idCopyFeedback: "copied" | "failed" | null;
-  dismissIdCopyFeedback: () => void;
 };
 
 export function useItemDetailChrome(
@@ -54,20 +54,14 @@ export function useItemDetailChrome(
 ): UseItemDetailChromeResult {
   const { publish, clear } = useItemChrome();
   const alerts = useAlerts();
-  useDismissAlertsOnUnmount([
-    ITEM_COPY_ALERT_ID,
-    ITEM_IMPORT_BUSY_ID,
-    ITEM_IMPORT_ERROR_ID,
-  ]);
+  useDismissAlertsOnUnmount([ITEM_IMPORT_BUSY_ID, ITEM_IMPORT_ERROR_ID]);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
-  const [idCopyFeedback, setIdCopyFeedback] = useState<
-    "copied" | "failed" | null
-  >(null);
-  const idCopyFeedbackTimer = useRef<number | null>(null);
   const {
+    itemId,
     item,
+    formReady,
     error,
     mode,
     isSaving,
@@ -122,55 +116,6 @@ export function useItemDetailChrome(
     };
   }, [clear]);
 
-  useEffect(() => {
-    return () => {
-      if (idCopyFeedbackTimer.current !== null) {
-        window.clearTimeout(idCopyFeedbackTimer.current);
-      }
-    };
-  }, []);
-
-  const dismissIdCopyFeedback = () => {
-    if (idCopyFeedbackTimer.current !== null) {
-      window.clearTimeout(idCopyFeedbackTimer.current);
-    }
-    idCopyFeedbackTimer.current = null;
-    setIdCopyFeedback(null);
-    alerts.dismiss(ITEM_COPY_ALERT_ID);
-  };
-
-  const showIdCopyFeedback = (next: "copied" | "failed") => {
-    if (idCopyFeedbackTimer.current !== null) {
-      window.clearTimeout(idCopyFeedbackTimer.current);
-    }
-    setIdCopyFeedback(next);
-    alerts.upsert(ITEM_COPY_ALERT_ID, {
-      tone: next === "failed" ? "danger" : "info",
-      message:
-        next === "failed" ? "Не удалось скопировать id" : "Id скопирован",
-      onDismiss: dismissIdCopyFeedback,
-    });
-    idCopyFeedbackTimer.current = window.setTimeout(() => {
-      setIdCopyFeedback(null);
-      alerts.dismiss(ITEM_COPY_ALERT_ID);
-      idCopyFeedbackTimer.current = null;
-    }, 2000);
-  };
-
-  const handleCopyItemId = async () => {
-    if (!item) {
-      return;
-    }
-
-    try {
-      await navigator.clipboard.writeText(item.id);
-      showIdCopyFeedback("copied");
-    } catch (err: unknown) {
-      console.error("Item id copy failed", { error: err, itemId: item.id });
-      showIdCopyFeedback("failed");
-    }
-  };
-
   const handleLint = async () => {
     if (!item) {
       return;
@@ -183,8 +128,14 @@ export function useItemDetailChrome(
   };
 
   useEffect(() => {
-    const status = item ? "ready" : error ? "error" : "loading";
+    if (!itemId) {
+      clear();
+      return;
+    }
+    // Prefer error over a known-preview seed so failed loads don't look ready.
+    const status = error ? "error" : item ? "ready" : "loading";
     publish({
+      itemId,
       status,
       item: item
         ? {
@@ -193,14 +144,11 @@ export function useItemDetailChrome(
             folder_path: item.folder_path,
           }
         : null,
+      formReady,
       mode,
-      idCopyFeedback,
       isSaving,
       isDeleting,
       importAvailable,
-      onCopyId: () => {
-        void handleCopyItemId();
-      },
       onView: onViewLive,
       onForm: onFormLive,
       onSource: onSourceLive,
@@ -232,17 +180,20 @@ export function useItemDetailChrome(
       },
     });
   }, [
+    itemId,
     item,
+    formReady,
     error,
     mode,
-    idCopyFeedback,
     isSaving,
     isDeleting,
     importAvailable,
     publish,
+    clear,
     onViewLive,
     onFormLive,
     onSourceLive,
+    alerts,
   ]);
 
   return {
@@ -257,7 +208,5 @@ export function useItemDetailChrome(
     importCandidates,
     importBusy,
     confirmImport: runImport,
-    idCopyFeedback,
-    dismissIdCopyFeedback,
   };
 }

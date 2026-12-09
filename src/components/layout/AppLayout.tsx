@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
 } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useNavState } from "../../hooks/useNavState";
@@ -41,6 +42,10 @@ import { resolveAppLayoutRouteChrome } from "./app-layout-route-chrome";
 import type { AppShellSidebarContentProps } from "./app-shell-sidebar-props";
 import { useAppLayoutNav } from "./use-app-layout-nav";
 import { useSidebarPanelResize } from "./use-sidebar-panel-resize";
+import {
+  bindItemKnownPreviewVault,
+  rememberItems,
+} from "../../lib/item-known-preview";
 
 interface ShellContextValue {
   viewMode: ViewMode;
@@ -157,6 +162,16 @@ function AppLayoutInner() {
     vaultRevision,
     dashboardSort,
   );
+
+  useEffect(() => {
+    bindItemKnownPreviewVault(activeVaultId);
+  }, [activeVaultId]);
+
+  useEffect(() => {
+    if (dashboardCache.items.length > 0) {
+      rememberItems(dashboardCache.items);
+    }
+  }, [dashboardCache.items]);
 
   setDashboardPrune(dashboardCache.pruneItem);
   setDashboardLiveHandler(dashboardCache.applyPresentationEvents);

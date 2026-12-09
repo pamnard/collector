@@ -14,6 +14,7 @@ import {
   runItemDetailVaultReload,
   type ItemDetailReloadGate,
 } from "./item-detail-reload-gate";
+import { forgetKnownItem } from "../../lib/item-known-preview";
 import { reloadItemDetail } from "./item-detail-load";
 import { applyItemDetailIdentityChange } from "./reset-item-detail-edit-session";
 
@@ -89,6 +90,11 @@ export function useItemDetailLoad(options: {
         });
       },
       onError: (message) => {
+        forgetKnownItem(id);
+        setItem(null);
+        setContent(null);
+        setFormValues(null);
+        setItemTagNames([]);
         setError(message);
       },
     });
@@ -136,6 +142,11 @@ export function useItemDetailLoad(options: {
         });
       },
       onError: (message) => {
+        forgetKnownItem(id);
+        setItem(null);
+        setContent(null);
+        setFormValues(null);
+        setItemTagNames([]);
         setError(message);
       },
     });

@@ -6,6 +6,7 @@ import {
 import { errorMessage } from "../alerts/alert-store";
 import { EMPTY_ITEM_FORM, type ItemFormValues } from "../../types/item";
 import { ItemForm } from "./ItemForm";
+import { rememberItems } from "../../lib/item-known-preview";
 import { getCollectorService } from "../../services/collector-client";
 import { Button } from "../ui/button";
 import {
@@ -67,6 +68,7 @@ export function CreateItemDialog({
         content: values.content.trim() || null,
         folder_path: values.folder_path.trim() || undefined,
       });
+      rememberItems([item]);
       onCreated(item.id);
     } catch (err: unknown) {
       alerts.upsert(CREATE_ITEM_ERROR_ID, {

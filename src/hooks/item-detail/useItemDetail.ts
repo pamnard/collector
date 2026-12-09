@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import type { ItemFile } from "@collector/shared";
 import { useShell } from "../../components/layout/AppLayout";
 import type { ItemDetailMode } from "../../components/layout/item-chrome";
+import { knownItemById, knownTitleById } from "../../lib/item-known-preview";
 import type { ItemFormValues } from "../../types/item";
 import { getCollectorService } from "../../services/collector-client";
 import { errorMessage } from "../../services/runtime-error";
@@ -15,6 +16,8 @@ import { reloadItemDetail } from "./item-detail-load";
 export type UseItemDetailResult = {
   id: string | undefined;
   item: ItemFile | null;
+  /** Title from known preview when full ItemFile is not seeded yet. */
+  knownTitle: string | null;
   content: string | null;
   formValues: ItemFormValues | null;
   setFormValues: Dispatch<SetStateAction<ItemFormValues | null>>;
@@ -47,7 +50,9 @@ export function useItemDetail(): UseItemDetailResult {
     clearItemLeavingAfterDelete,
   } = useShell();
   const { error, setError } = useItemDetailError();
-  const [item, setItem] = useState<ItemFile | null>(null);
+  const [item, setItem] = useState<ItemFile | null>(() =>
+    id ? knownItemById(id) : null,
+  );
   const [content, setContent] = useState<string | null>(null);
   const [formValues, setFormValues] = useState<ItemFormValues | null>(null);
   const [itemTagNames, setItemTagNames] = useState<string[]>([]);
@@ -149,10 +154,19 @@ export function useItemDetail(): UseItemDetailResult {
     });
   };
 
+  // Same route component for /item/*: drop previous item on the first paint
+  // after navigation (effect identity reset runs after paint).
+  const itemForRoute =
+    id !== undefined && item !== null && item.id === id ? item : null;
+  const contentForRoute = itemForRoute !== null ? content : null;
+  const knownTitle =
+    id !== undefined && itemForRoute === null ? knownTitleById(id) : null;
+
   return {
     id,
-    item,
-    content,
+    item: itemForRoute,
+    knownTitle,
+    content: contentForRoute,
     formValues,
     setFormValues,
     itemTagNames,
