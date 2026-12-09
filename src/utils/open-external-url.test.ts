@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  handleExternalLinkAuxClick,
   handleExternalLinkClick,
   isExternalHttpUrl,
 } from "./open-external-url.ts";
@@ -75,6 +76,47 @@ describe("handleExternalLinkClick", () => {
       }),
       false,
     );
+    assert.equal(prevented, false);
+  });
+});
+
+describe("handleExternalLinkAuxClick", () => {
+  it("opens on middle-click button 1", async () => {
+    const opened: string[] = [];
+    let prevented = false;
+    const handled = handleExternalLinkAuxClick(
+      {
+        button: 1,
+        preventDefault() {
+          prevented = true;
+        },
+      },
+      "https://example.com",
+      async (url) => {
+        opened.push(url);
+      },
+    );
+    assert.equal(handled, true);
+    assert.equal(prevented, true);
+    await Promise.resolve();
+    assert.deepEqual(opened, ["https://example.com"]);
+  });
+
+  it("ignores non-middle buttons", () => {
+    let prevented = false;
+    const handled = handleExternalLinkAuxClick(
+      {
+        button: 2,
+        preventDefault() {
+          prevented = true;
+        },
+      },
+      "https://example.com",
+      async () => {
+        throw new Error("should not open");
+      },
+    );
+    assert.equal(handled, false);
     assert.equal(prevented, false);
   });
 });

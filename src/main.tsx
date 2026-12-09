@@ -7,6 +7,7 @@ import App from "./App";
 import "./index.css";
 import { StartupErrorScreen } from "./components/startup/StartupErrorScreen";
 import { setupStartupSmokeCapture } from "./startup-smoke-capture";
+import { installDesktopContextMenuGuard } from "./lib/desktop-context-menu-guard";
 import { initDashboardPerfFromLocation } from "./lib/dashboard-perf";
 import { bootstrapServiceModeCutover } from "./services/service-mode-bootstrap";
 
@@ -19,6 +20,7 @@ function formatBootstrapError(error: unknown): string {
 
 async function main(): Promise<void> {
   initDashboardPerfFromLocation();
+  installDesktopContextMenuGuard();
   await setupStartupSmokeCapture();
   try {
     await bootstrapServiceModeCutover();

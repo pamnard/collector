@@ -27,6 +27,8 @@ export default defineConfig({
       "src/**/*.test.tsx",
       "src/lib/related-semantic-items.test.ts",
       "src/lib/resolve-drop-target-folder.test.ts",
+      "src/lib/desktop-context-menu-guard.test.ts",
+      "src/lib/desktop-media-actions.test.ts",
       "src/hooks/item-leaving-after-delete.test.ts",
       "src/hooks/item-detail/item-detail-load.test.ts",
       "src/hooks/item-detail/reset-item-detail-edit-session.test.ts",

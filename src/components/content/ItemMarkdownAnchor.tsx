@@ -1,13 +1,8 @@
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
 import { decodeItemPathHref } from "@collector/core";
 import { cn } from "../../lib/utils";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "../ui/tooltip";
 import { ExternalAnchor } from "./ExternalAnchor";
+import { InternalNoteAnchor } from "./InternalNoteAnchor";
 import { classifyItemMarkdownHref } from "./item-markdown-href";
 
 type ItemMarkdownAnchorProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
@@ -27,42 +22,25 @@ export function ItemMarkdownAnchor({
   href,
   children,
   onClick,
+  onAuxClick,
   className,
   node: _node,
   ...props
 }: ItemMarkdownAnchorProps) {
-  const navigate = useNavigate();
   const kind = classifyItemMarkdownHref(href);
 
   if (kind === "external") {
-    if (!href) {
-      return (
-        <ExternalAnchor
-          {...props}
-          href={href}
-          className={cn(ITEM_MARKDOWN_LINK_BORDER_CLASS, className)}
-          onClick={onClick}
-        >
-          {children}
-        </ExternalAnchor>
-      );
-    }
     return (
-      <Tooltip trackCursorAxis="both">
-        <TooltipTrigger
-          render={
-            <ExternalAnchor
-              {...props}
-              href={href}
-              className={cn(ITEM_MARKDOWN_LINK_BORDER_CLASS, className)}
-              onClick={onClick}
-            />
-          }
-        >
-          {children}
-        </TooltipTrigger>
-        <TooltipContent side="bottom">{href}</TooltipContent>
-      </Tooltip>
+      <ExternalAnchor
+        {...props}
+        href={href}
+        className={cn(ITEM_MARKDOWN_LINK_BORDER_CLASS, className)}
+        onClick={onClick}
+        onAuxClick={onAuxClick}
+        tooltip={href || undefined}
+      >
+        {children}
+      </ExternalAnchor>
     );
   }
 
@@ -76,27 +54,46 @@ export function ItemMarkdownAnchor({
           onClick?.(event);
           event.preventDefault();
         }}
+        onAuxClick={(event: MouseEvent<HTMLAnchorElement>) => {
+          onAuxClick?.(event);
+          event.preventDefault();
+        }}
       >
         {children}
       </a>
     );
   }
 
+  if (!href) {
+    return (
+      <a
+        {...props}
+        href={href}
+        className={cn(ITEM_MARKDOWN_LINK_BORDER_CLASS, className)}
+        onClick={onClick}
+        onAuxClick={onAuxClick}
+      >
+        {children}
+      </a>
+    );
+  }
+
+  const decoded = decodeItemPathHref(href);
+  const itemId = decoded.startsWith("/item/")
+    ? decoded.slice("/item/".length)
+    : decoded;
+
   return (
-    <a
+    <InternalNoteAnchor
       {...props}
       href={href}
+      itemId={itemId}
+      navigateTo={decoded}
       className={cn(ITEM_MARKDOWN_LINK_BORDER_CLASS, className)}
-      onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-        onClick?.(event);
-        if (event.defaultPrevented || !href) {
-          return;
-        }
-        event.preventDefault();
-        navigate(decodeItemPathHref(href));
-      }}
+      onClick={onClick}
+      onAuxClick={onAuxClick}
     >
       {children}
-    </a>
+    </InternalNoteAnchor>
   );
 }

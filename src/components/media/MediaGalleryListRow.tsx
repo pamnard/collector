@@ -10,6 +10,7 @@ import {
   AttachmentTitle,
   AttachmentTrigger,
 } from "@/components/ui/attachment";
+import { MediaContextMenu, mediaContextMenuKind } from "./MediaContextMenu";
 import {
   fileTypeLabel,
   isPlayableMediaType,
@@ -30,35 +31,41 @@ export function MediaGalleryListRow({
   const playable = isPlayableMediaType(file.media_type) && onPlayMedia;
 
   return (
-    <Attachment
-      orientation="horizontal"
-      size="sm"
-      state="done"
-      className="w-full max-w-none"
+    <MediaContextMenu
+      sourcePath={file.absolute_path}
+      kind={mediaContextMenuKind(file.media_type)}
+      filename={file.filename}
     >
-      <AttachmentMedia variant="icon">
-        <NonImageIcon mediaType={file.media_type} />
-      </AttachmentMedia>
-      <AttachmentContent>
-        <AttachmentTitle>{file.filename}</AttachmentTitle>
-        <AttachmentDescription>
-          {fileTypeLabel(file.filename, file.media_type)}
-        </AttachmentDescription>
-      </AttachmentContent>
-      <AttachmentActions>
-        <AttachmentAction
-          aria-label={`Удалить ${file.filename}`}
-          onClick={() => onRequestDelete(file)}
-        >
-          <Trash2 />
-        </AttachmentAction>
-      </AttachmentActions>
-      {playable ? (
-        <AttachmentTrigger
-          aria-label={`Слушать ${file.filename}`}
-          onClick={() => onPlayMedia(file)}
-        />
-      ) : null}
-    </Attachment>
+      <Attachment
+        orientation="horizontal"
+        size="sm"
+        state="done"
+        className="w-full max-w-none"
+      >
+        <AttachmentMedia variant="icon">
+          <NonImageIcon mediaType={file.media_type} />
+        </AttachmentMedia>
+        <AttachmentContent>
+          <AttachmentTitle>{file.filename}</AttachmentTitle>
+          <AttachmentDescription>
+            {fileTypeLabel(file.filename, file.media_type)}
+          </AttachmentDescription>
+        </AttachmentContent>
+        <AttachmentActions>
+          <AttachmentAction
+            aria-label={`Удалить ${file.filename}`}
+            onClick={() => onRequestDelete(file)}
+          >
+            <Trash2 />
+          </AttachmentAction>
+        </AttachmentActions>
+        {playable ? (
+          <AttachmentTrigger
+            aria-label={`Слушать ${file.filename}`}
+            onClick={() => onPlayMedia(file)}
+          />
+        ) : null}
+      </Attachment>
+    </MediaContextMenu>
   );
 }

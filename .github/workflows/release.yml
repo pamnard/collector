@@ -34,7 +34,8 @@ jobs:
             libappindicator3-dev \
             librsvg2-dev \
             patchelf \
-            xdg-utils
+            xdg-utils \
+            webp-pixbuf-loader
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

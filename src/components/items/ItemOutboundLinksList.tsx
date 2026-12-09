@@ -2,6 +2,7 @@ import type { OutboundTextLink } from "@collector/api";
 import { itemPathHref } from "@collector/core";
 import { cn } from "@/lib/utils";
 import { ExternalAnchor } from "../content/ExternalAnchor";
+import { InternalNoteAnchor } from "../content/InternalNoteAnchor";
 import {
   ITEM_MARKDOWN_LINK_BORDER_CLASS,
   UNRESOLVED_LINK_CLASS,
@@ -39,8 +40,9 @@ export function ItemOutboundLinksList({
               if (link.status === "resolved" && link.resolvedItemId) {
                 return (
                   <li key={link.position} className="min-w-0">
-                    <a
+                    <InternalNoteAnchor
                       href={itemPathHref(link.resolvedItemId)}
+                      itemId={link.resolvedItemId}
                       className={cn(
                         "inline text-base text-indigo-400 [box-decoration-break:clone]",
                         ITEM_MARKDOWN_LINK_BORDER_CLASS,
@@ -51,7 +53,7 @@ export function ItemOutboundLinksList({
                       }}
                     >
                       {label}
-                    </a>
+                    </InternalNoteAnchor>
                   </li>
                 );
               }

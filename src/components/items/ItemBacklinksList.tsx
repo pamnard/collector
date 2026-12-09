@@ -1,6 +1,7 @@
 import type { BacklinkSource } from "@collector/api";
 import { itemPathHref } from "@collector/core";
 import { cn } from "@/lib/utils";
+import { InternalNoteAnchor } from "../content/InternalNoteAnchor";
 import { ITEM_MARKDOWN_LINK_BORDER_CLASS } from "../content/ItemMarkdownAnchor";
 
 type ItemBacklinksListProps = {
@@ -24,8 +25,9 @@ export function ItemBacklinksList({
     >
       {backlinks.map((source) => (
         <div key={source.id} className="min-w-0">
-          <a
+          <InternalNoteAnchor
             href={itemPathHref(source.id)}
+            itemId={source.id}
             className={cn(
               "inline text-base text-indigo-400 [box-decoration-break:clone]",
               ITEM_MARKDOWN_LINK_BORDER_CLASS,
@@ -36,7 +38,7 @@ export function ItemBacklinksList({
             }}
           >
             {source.title}
-          </a>
+          </InternalNoteAnchor>
         </div>
       ))}
     </div>
