@@ -78,6 +78,24 @@ describe("textLinkCatalogIndexesFromItems (#708)", () => {
       parseAndResolveTextLinks(body, rebuilt),
     );
   });
+
+  it("exposes titleById for outbound title lookup", () => {
+    const indexes = textLinkCatalogIndexesFromItems(items);
+    expect(indexes.titleById("Inbox/target.md")).toBe("Target");
+    expect(indexes.titleById("missing.md")).toBeNull();
+  });
+
+  it("caches indexes only for frozen catalog arrays", () => {
+    const mutable = [...items];
+    const firstMutable = textLinkCatalogIndexesFromItems(mutable);
+    const secondMutable = textLinkCatalogIndexesFromItems(mutable);
+    expect(secondMutable).not.toBe(firstMutable);
+
+    const frozen = Object.freeze([...items]);
+    const firstFrozen = textLinkCatalogIndexesFromItems(frozen);
+    const secondFrozen = textLinkCatalogIndexesFromItems(frozen);
+    expect(secondFrozen).toBe(firstFrozen);
+  });
 });
 
 describe("buildTextLinkResolveContext", () => {

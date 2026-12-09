@@ -1,7 +1,10 @@
 import { extractExternalMdLinks } from "./extract-external-md-links.js";
 import { parseAndResolveTextLinks } from "./parse-text-links.js";
 import type { TextLinkResolveStatus } from "./resolve-text-links.js";
-import { textLinkResolveContextFromItems } from "./text-links-reindex.js";
+import {
+  textLinkCatalogIndexesFromItems,
+  textLinkResolveContextFromIndexes,
+} from "./text-links-reindex.js";
 
 export type OutboundLinkScope = "internal" | "external";
 
@@ -53,8 +56,8 @@ export function collectOutboundLinks(
   body: string,
   catalog: ReadonlyArray<{ id: string; title: string }>,
 ): OutboundTextLink[] {
-  const context = textLinkResolveContextFromItems(sourceItemId, catalog);
-  const titleById = new Map(catalog.map((entry) => [entry.id, entry.title]));
+  const indexes = textLinkCatalogIndexesFromItems(catalog);
+  const context = textLinkResolveContextFromIndexes(sourceItemId, indexes);
 
   const internal = parseAndResolveTextLinks(body, context).map(
     (link): OutboundTextLink => ({
@@ -68,7 +71,7 @@ export function collectOutboundLinks(
       title:
         link.resolvedItemId === null
           ? null
-          : (titleById.get(link.resolvedItemId) ?? null),
+          : indexes.titleById(link.resolvedItemId),
     }),
   );
 

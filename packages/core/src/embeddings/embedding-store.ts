@@ -1,4 +1,8 @@
 import type { SqlExecutor, SqlReader } from "@collector/db";
+import {
+  sqlInPlaceholders,
+  sqlRowPlaceholders,
+} from "../index/sql-index-helpers.js";
 import { mappingsHaveOverlappingIds } from "../util/id-rewrite-mappings.js";
 import { rebuildAllFolderCentroids } from "./folder-centroid-store.js";
 import type { ItemEmbeddingPut, ItemEmbeddingRow } from "./types.js";
@@ -15,6 +19,26 @@ type EmbeddingSqlRow = {
   vector: Uint8Array;
   updated_at: string;
 };
+
+const EMBEDDING_INSERT_COLUMNS = 7;
+/** SQLite bind limit is 999; keep multi-row inserts well under that. */
+export const EMBEDDING_INSERT_CHUNK = Math.min(
+  100,
+  Math.floor(999 / EMBEDDING_INSERT_COLUMNS),
+);
+/** Chunk size for IN (...) selects/deletes by item id. */
+export const EMBEDDING_ID_CHUNK = 500;
+
+const UPSERT_EMBEDDING_SQL = `INSERT INTO item_embeddings (
+  item_id, model_id, content_revision, input_fingerprint, dims, vector, updated_at
+) VALUES ${"{VALUES}"}
+ON CONFLICT(item_id) DO UPDATE SET
+  model_id = excluded.model_id,
+  content_revision = excluded.content_revision,
+  input_fingerprint = excluded.input_fingerprint,
+  dims = excluded.dims,
+  vector = excluded.vector,
+  updated_at = excluded.updated_at`;
 
 function rowToEmbedding(row: EmbeddingSqlRow): ItemEmbeddingRow {
   const vector = blobToVector(row.vector);
@@ -34,34 +58,49 @@ function rowToEmbedding(row: EmbeddingSqlRow): ItemEmbeddingRow {
   };
 }
 
+function pushEmbeddingBinds(binds: unknown[], row: ItemEmbeddingPut): void {
+  if (row.vector.length === 0) {
+    throw new Error(`empty embedding vector for ${row.itemId}`);
+  }
+  binds.push(
+    row.itemId,
+    row.modelId,
+    row.contentRevision,
+    row.inputFingerprint,
+    row.vector.length,
+    vectorToBlob(row.vector),
+    row.updatedAt,
+  );
+}
+
+export async function putItemEmbeddingsBatch(
+  db: SqlExecutor,
+  rows: readonly ItemEmbeddingPut[],
+): Promise<void> {
+  if (rows.length === 0) {
+    return;
+  }
+  for (let offset = 0; offset < rows.length; offset += EMBEDDING_INSERT_CHUNK) {
+    const chunk = rows.slice(offset, offset + EMBEDDING_INSERT_CHUNK);
+    const binds: unknown[] = [];
+    for (const row of chunk) {
+      pushEmbeddingBinds(binds, row);
+    }
+    await db.execute(
+      UPSERT_EMBEDDING_SQL.replace(
+        "{VALUES}",
+        sqlRowPlaceholders(chunk.length, EMBEDDING_INSERT_COLUMNS),
+      ),
+      binds,
+    );
+  }
+}
+
 export async function putItemEmbedding(
   db: SqlExecutor,
   row: ItemEmbeddingPut,
 ): Promise<void> {
-  if (row.vector.length === 0) {
-    throw new Error(`empty embedding vector for ${row.itemId}`);
-  }
-  await db.execute(
-    `INSERT INTO item_embeddings (
-      item_id, model_id, content_revision, input_fingerprint, dims, vector, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(item_id) DO UPDATE SET
-      model_id = excluded.model_id,
-      content_revision = excluded.content_revision,
-      input_fingerprint = excluded.input_fingerprint,
-      dims = excluded.dims,
-      vector = excluded.vector,
-      updated_at = excluded.updated_at`,
-    [
-      row.itemId,
-      row.modelId,
-      row.contentRevision,
-      row.inputFingerprint,
-      row.vector.length,
-      vectorToBlob(row.vector),
-      row.updatedAt,
-    ],
-  );
+  await putItemEmbeddingsBatch(db, [row]);
 }
 
 export async function getItemEmbedding(
@@ -85,25 +124,41 @@ export async function getItemEmbeddingsByIds(
   if (itemIds.length === 0) {
     return out;
   }
-  const placeholders = Array.from({ length: itemIds.length }, () => "?").join(
-    ", ",
-  );
-  const rows = await db.select<EmbeddingSqlRow>(
-    `SELECT item_id, model_id, content_revision, input_fingerprint, dims, vector, updated_at
-     FROM item_embeddings WHERE item_id IN (${placeholders})`,
-    [...itemIds],
-  );
-  for (const row of rows) {
-    out.set(row.item_id, rowToEmbedding(row));
+  for (let offset = 0; offset < itemIds.length; offset += EMBEDDING_ID_CHUNK) {
+    const chunk = itemIds.slice(offset, offset + EMBEDDING_ID_CHUNK);
+    const rows = await db.select<EmbeddingSqlRow>(
+      `SELECT item_id, model_id, content_revision, input_fingerprint, dims, vector, updated_at
+       FROM item_embeddings WHERE item_id IN (${sqlInPlaceholders(chunk.length)})`,
+      [...chunk],
+    );
+    for (const row of rows) {
+      out.set(row.item_id, rowToEmbedding(row));
+    }
   }
   return out;
+}
+
+export async function deleteItemEmbeddingsBatch(
+  db: SqlExecutor,
+  itemIds: readonly string[],
+): Promise<void> {
+  if (itemIds.length === 0) {
+    return;
+  }
+  for (let offset = 0; offset < itemIds.length; offset += EMBEDDING_ID_CHUNK) {
+    const chunk = itemIds.slice(offset, offset + EMBEDDING_ID_CHUNK);
+    await db.execute(
+      `DELETE FROM item_embeddings WHERE item_id IN (${sqlInPlaceholders(chunk.length)})`,
+      [...chunk],
+    );
+  }
 }
 
 export async function deleteItemEmbedding(
   db: SqlExecutor,
   itemId: string,
 ): Promise<void> {
-  await db.execute("DELETE FROM item_embeddings WHERE item_id = ?", [itemId]);
+  await deleteItemEmbeddingsBatch(db, [itemId]);
 }
 
 export async function listItemEmbeddingsForModel(
@@ -186,30 +241,24 @@ export async function rewriteItemEmbeddingIds(
   const oldToNew = new Map(
     active.map((mapping) => [mapping.oldId, mapping.newId] as const),
   );
-  const placeholders = Array.from({ length: oldIds.length }, () => "?").join(
-    ", ",
-  );
 
-  const rows = await db.select<EmbeddingSqlRow>(
-    `SELECT item_id, model_id, content_revision, input_fingerprint, dims, vector, updated_at
-     FROM item_embeddings WHERE item_id IN (${placeholders})`,
-    oldIds,
-  );
+  const rows: EmbeddingSqlRow[] = [];
+  for (let offset = 0; offset < oldIds.length; offset += EMBEDDING_ID_CHUNK) {
+    const chunk = oldIds.slice(offset, offset + EMBEDDING_ID_CHUNK);
+    const selected = await db.select<EmbeddingSqlRow>(
+      `SELECT item_id, model_id, content_revision, input_fingerprint, dims, vector, updated_at
+       FROM item_embeddings WHERE item_id IN (${sqlInPlaceholders(chunk.length)})`,
+      chunk,
+    );
+    rows.push(...selected);
+  }
   if (rows.length === 0) {
     return [];
   }
 
-  await db.execute(
-    `DELETE FROM item_embeddings WHERE item_id IN (${placeholders})`,
-    oldIds,
-  );
+  await deleteItemEmbeddingsBatch(db, oldIds);
 
-  const EMBEDDING_INSERT_COLUMNS = 7;
-  const EMBEDDING_INSERT_CHUNK = Math.min(
-    100,
-    Math.floor(999 / EMBEDDING_INSERT_COLUMNS),
-  );
-  const remapped = rows.map((row) => {
+  const remapped: ItemEmbeddingPut[] = rows.map((row) => {
     const newId = oldToNew.get(row.item_id);
     if (!newId) {
       throw new Error(
@@ -230,35 +279,8 @@ export async function rewriteItemEmbeddingIds(
     };
   });
 
-  for (
-    let offset = 0;
-    offset < remapped.length;
-    offset += EMBEDDING_INSERT_CHUNK
-  ) {
-    const chunk = remapped.slice(offset, offset + EMBEDDING_INSERT_CHUNK);
-    const rowPlaceholders = Array.from(
-      { length: chunk.length },
-      () => "(?, ?, ?, ?, ?, ?, ?)",
-    ).join(", ");
-    const binds: unknown[] = [];
-    for (const row of chunk) {
-      binds.push(
-        row.itemId,
-        row.modelId,
-        row.contentRevision,
-        row.inputFingerprint,
-        row.vector.length,
-        vectorToBlob(row.vector),
-        row.updatedAt,
-      );
-    }
-    await db.execute(
-      `INSERT INTO item_embeddings (
-        item_id, model_id, content_revision, input_fingerprint, dims, vector, updated_at
-      ) VALUES ${rowPlaceholders}`,
-      binds,
-    );
-  }
+  // Plain INSERT (ids were deleted above); reuse upsert helper for chunking.
+  await putItemEmbeddingsBatch(db, remapped);
 
   return [...new Set(remapped.map((row) => row.modelId))];
 }

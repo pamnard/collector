@@ -9,11 +9,12 @@ import { nowIso } from "../util/ids.js";
 import { buildEmbedText } from "./build-embed-text.js";
 import { cosineSimilarity, rankByCosine } from "./cosine.js";
 import {
-  deleteItemEmbedding,
+  deleteItemEmbeddingsBatch,
+  EMBEDDING_ID_CHUNK,
   getItemEmbedding,
   getItemEmbeddingsByIds,
   listItemEmbeddingsForModelInFolders,
-  putItemEmbedding,
+  putItemEmbeddingsBatch,
 } from "./embedding-store.js";
 import {
   listFolderCentroidsForModel,
@@ -30,6 +31,7 @@ import { fingerprintEmbedText, needsRecompute } from "./invalidation.js";
 import type {
   EmbeddingEngine,
   FolderMoveSuggestion,
+  ItemEmbeddingPut,
   SimilarItemHit,
 } from "./types.js";
 
@@ -48,12 +50,15 @@ async function itemFolderPathsById(
   if (itemIds.length === 0) {
     return out;
   }
-  const rows = await db.select<{ id: string; folder_path: string }>(
-    `SELECT id, folder_path FROM items WHERE id IN (${sqlInPlaceholders(itemIds.length)})`,
-    [...itemIds],
-  );
-  for (const row of rows) {
-    out.set(row.id, row.folder_path);
+  for (let offset = 0; offset < itemIds.length; offset += EMBEDDING_ID_CHUNK) {
+    const chunk = itemIds.slice(offset, offset + EMBEDDING_ID_CHUNK);
+    const rows = await db.select<{ id: string; folder_path: string }>(
+      `SELECT id, folder_path FROM items WHERE id IN (${sqlInPlaceholders(chunk.length)})`,
+      [...chunk],
+    );
+    for (const row of rows) {
+      out.set(row.id, row.folder_path);
+    }
   }
   return out;
 }
@@ -132,6 +137,7 @@ export async function recomputeItemEmbeddingsBatch(
     }
   };
 
+  const idsToDelete: string[] = [];
   for (const source of sources) {
     const folderPath = folderById.get(source.itemId) ?? null;
     const built = buildEmbedText({
@@ -143,7 +149,7 @@ export async function recomputeItemEmbeddingsBatch(
 
     if (built === null) {
       const stored = storedById.get(source.itemId);
-      await deleteItemEmbedding(db, source.itemId);
+      idsToDelete.push(source.itemId);
       if (stored !== undefined) {
         noteCentroid(folderPath, [stored.modelId, engine.modelId]);
       }
@@ -173,6 +179,8 @@ export async function recomputeItemEmbeddingsBatch(
     });
   }
 
+  await deleteItemEmbeddingsBatch(db, idsToDelete);
+
   if (toEncode.length > 0) {
     const vectors = await engine.encode(toEncode.map((row) => row.text));
     if (vectors.length !== toEncode.length) {
@@ -181,6 +189,7 @@ export async function recomputeItemEmbeddingsBatch(
       );
     }
     const updatedAt = nowIso();
+    const rowsToPut: ItemEmbeddingPut[] = [];
     for (let i = 0; i < toEncode.length; i += 1) {
       const row = toEncode[i]!;
       const vector = vectors[i];
@@ -194,7 +203,7 @@ export async function recomputeItemEmbeddingsBatch(
           `embedding dims mismatch for ${row.source.itemId}: got ${vector.length}, expected ${engine.dims}`,
         );
       }
-      await putItemEmbedding(db, {
+      rowsToPut.push({
         itemId: row.source.itemId,
         modelId: engine.modelId,
         contentRevision: row.source.contentRevision,
@@ -209,6 +218,7 @@ export async function recomputeItemEmbeddingsBatch(
       noteCentroid(row.folderPath, modelIds);
       present.set(row.source.itemId, true);
     }
+    await putItemEmbeddingsBatch(db, rowsToPut);
   }
 
   for (const [folderPath, modelIds] of centroidFolders) {
