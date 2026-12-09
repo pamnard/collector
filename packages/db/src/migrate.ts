@@ -62,6 +62,13 @@ export async function ensureIndexSchemaIndexes(db: SqlMigrator): Promise<void> {
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_item_tags_tag_id ON item_tags(tag_id)",
   );
+  // Legacy incomplete DBs may lack item_edges entirely; leave open for #162 rebuild.
+  const itemEdges = await db.select<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'item_edges'",
+  );
+  if (itemEdges.length === 0) {
+    return;
+  }
   await db.execute(
     `CREATE INDEX IF NOT EXISTS idx_item_edges_text_raw_target
      ON item_edges(vault_id, raw_target, resolve_status)

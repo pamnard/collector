@@ -80,6 +80,38 @@ describe("runMigrations", () => {
 
     db.close();
   });
+
+  it("opens a legacy version=1 DB that lacks item_edges (#162)", async () => {
+    tempDir = mkdtempSync(join(tmpdir(), "collector-db-"));
+    dbPath = join(tempDir, "collector-legacy-no-edges.db");
+    const db = BetterSqliteMigrator.open(dbPath);
+    await db.execute(`CREATE TABLE schema_migrations (
+      version INTEGER PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    )`);
+    await db.execute(
+      "INSERT INTO schema_migrations(version, applied_at) VALUES (1, datetime('now'))",
+    );
+    await db.execute(`CREATE TABLE items (
+      id TEXT PRIMARY KEY,
+      vault_id TEXT NOT NULL,
+      title TEXT NOT NULL
+    )`);
+    await db.execute(`CREATE TABLE item_tags (
+      item_id TEXT NOT NULL,
+      tag_id TEXT NOT NULL,
+      PRIMARY KEY (item_id, tag_id)
+    )`);
+
+    expect(await runMigrations(db)).toEqual([]);
+    const health = await ensureHealthyIndex(db);
+    expect(health.ok).toBe(false);
+    expect(
+      health.errors.some((error) => error.includes("missing table: item_edges")),
+    ).toBe(true);
+
+    db.close();
+  });
 });
 
 describe("index startup validation", () => {
