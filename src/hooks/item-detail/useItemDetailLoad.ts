@@ -63,6 +63,9 @@ export function useItemDetailLoad(options: {
         previousId: loadedIdRef.current,
         nextId: id,
         setItem,
+        setContent,
+        setFormValues,
+        setItemTagNames,
         setMode,
         setSourceText,
         setSourceBaseline,
@@ -82,6 +85,7 @@ export function useItemDetailLoad(options: {
           setContent,
           setItemTagNames,
           setFormValues,
+          isStale: () => cancelled,
         });
       },
       onError: (message) => {
@@ -128,6 +132,7 @@ export function useItemDetailLoad(options: {
           setContent,
           setItemTagNames,
           setFormValues,
+          isStale: () => cancelled,
         });
       },
       onError: (message) => {

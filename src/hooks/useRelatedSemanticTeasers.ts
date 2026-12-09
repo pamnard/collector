@@ -44,6 +44,10 @@ export function useRelatedSemanticTeasers(
   const itemId = item?.id ?? null;
   const matchedLiveSeq =
     itemId && itemLiveSignal?.itemId === itemId ? itemLiveSignal.seq : 0;
+  const matchedLiveTrigger =
+    itemId && itemLiveSignal?.itemId === itemId
+      ? itemLiveSignal.trigger
+      : null;
 
   useEffect(() => {
     if (itemId === null) {
@@ -55,6 +59,11 @@ export function useRelatedSemanticTeasers(
     if (isItemLeavingAfterDelete(itemId)) {
       setTeasers(null);
       setReady(true);
+      return;
+    }
+
+    // Same as detail soft-reload: derivedComplete must not flicker related.
+    if (matchedLiveTrigger === "derivedComplete") {
       return;
     }
 
@@ -113,7 +122,14 @@ export function useRelatedSemanticTeasers(
     return () => {
       controller.abort();
     };
-  }, [alerts, itemId, vaultRevision, matchedLiveSeq, isItemLeavingAfterDelete]);
+  }, [
+    alerts,
+    itemId,
+    vaultRevision,
+    matchedLiveSeq,
+    matchedLiveTrigger,
+    isItemLeavingAfterDelete,
+  ]);
 
   useItemPruneEffect(itemPruneSignal, (prunedId) => {
     if (itemId !== null && prunedId === itemId) {

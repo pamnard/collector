@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { itemDerivedRefreshJobType } from "@collector/shared";
+import {
+  itemDerivedRefreshJobType,
+  refreshEmbeddingsJobType,
+} from "@collector/shared";
 import {
   createDerivedCatchUpStatusRefresher,
   createDerivedCatchUpStatusStore,
@@ -24,6 +27,7 @@ describe("deriveCatchUpStatusFromJobStats (#767)", () => {
       status: "idle",
       pending: 0,
       running: 0,
+      embeddings: { status: "idle", ready: 0, total: 0 },
     });
   });
 
@@ -50,6 +54,41 @@ describe("deriveCatchUpStatusFromJobStats (#767)", () => {
       status: "running",
       pending: 2,
       running: 1,
+      embeddings: { status: "idle", ready: 0, total: 0 },
+    });
+  });
+
+  it("marks embeddings running from refreshEmbeddings jobs or reconcile flag", () => {
+    expect(
+      deriveCatchUpStatusFromJobStats(
+        {
+          ...emptyStats,
+          byType: {
+            [refreshEmbeddingsJobType.id]: {
+              pending: 1,
+              running: 0,
+              succeeded: 0,
+              failed: 0,
+              cancelled: 0,
+            },
+          },
+        },
+        "vault-1",
+        { embeddingCoverage: { ready: 10, total: 100 } },
+      ),
+    ).toMatchObject({
+      vaultId: "vault-1",
+      embeddings: { status: "running", ready: 10, total: 100 },
+    });
+
+    expect(
+      deriveCatchUpStatusFromJobStats(emptyStats, "vault-1", {
+        embeddingReconcileActive: true,
+        embeddingCoverage: { ready: 3, total: 50 },
+      }),
+    ).toMatchObject({
+      vaultId: "vault-1",
+      embeddings: { status: "running", ready: 3, total: 50 },
     });
   });
 });
@@ -67,18 +106,21 @@ describe("createDerivedCatchUpStatusStore", () => {
       status: "running",
       pending: 1,
       running: 0,
+      embeddings: { status: "idle", ready: 0, total: 0 },
     });
     store.set({
       vaultId: "v1",
       status: "running",
       pending: 1,
       running: 0,
+      embeddings: { status: "idle", ready: 0, total: 0 },
     });
     store.set({
       vaultId: null,
       status: "idle",
       pending: 0,
       running: 0,
+      embeddings: { status: "idle", ready: 0, total: 0 },
     });
 
     unsub.unsubscribe();
@@ -117,6 +159,7 @@ describe("createDerivedCatchUpStatusRefresher", () => {
       status: "running",
       pending: 1,
       running: 0,
+      embeddings: { status: "idle", ready: 0, total: 0 },
     });
   });
 

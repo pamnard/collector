@@ -319,6 +319,23 @@ export async function countSearchItemIds(
   return rows[0]?.count ?? 0;
 }
 
+/**
+ * Aggregate from item_tags→items first, then join tags.
+ * Avoids the planner Cartesian (tags × vault items) that appears when
+ * idx_items_vault_id exists but stats favor scanning items before tag_id.
+ * Exported for EXPLAIN QUERY PLAN tests.
+ */
+export const LIST_TAGS_WITH_COUNTS_SQL = `SELECT t.id, t.name, t.color, t.created_at, c.item_count
+     FROM tags t
+     INNER JOIN (
+       SELECT it.tag_id AS tag_id, COUNT(*) AS item_count
+       FROM item_tags it
+       INNER JOIN items i ON i.id = it.item_id AND i.vault_id = ?
+       GROUP BY it.tag_id
+     ) c ON c.tag_id = t.id
+     WHERE t.vault_id = ?
+     ORDER BY t.name COLLATE NOCASE`;
+
 export async function listTagsWithCounts(
   selector: SqlIndexSelector,
   vaultId: string,
@@ -331,16 +348,7 @@ export async function listTagsWithCounts(
     color: string | null;
     created_at: string;
     item_count: number;
-  }>(
-    `SELECT t.id, t.name, t.color, t.created_at, COUNT(i.id) AS item_count
-     FROM tags t
-     INNER JOIN item_tags it ON it.tag_id = t.id
-     INNER JOIN items i ON i.id = it.item_id AND i.vault_id = ?
-     WHERE t.vault_id = ?
-     GROUP BY t.id
-     ORDER BY t.name COLLATE NOCASE`,
-    [vaultId, vaultId],
-  );
+  }>(LIST_TAGS_WITH_COUNTS_SQL, [vaultId, vaultId]);
 
   return rows.map((row) => ({
     id: row.id,

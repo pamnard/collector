@@ -58,11 +58,21 @@ describe("runMigrations", () => {
     await runMigrations(db);
 
     await db.execute("DROP INDEX IF EXISTS idx_items_vault_id");
+    await db.execute("DROP INDEX IF EXISTS idx_item_tags_tag_id");
+    await db.execute("DROP INDEX IF EXISTS idx_item_edges_text_raw_target");
     const missing = await validateIndexSchema(db);
     expect(missing.ok).toBe(false);
     expect(missing.errors.some((error) => error.includes("idx_items_vault_id"))).toBe(
       true,
     );
+    expect(
+      missing.errors.some((error) => error.includes("idx_item_tags_tag_id")),
+    ).toBe(true);
+    expect(
+      missing.errors.some((error) =>
+        error.includes("idx_item_edges_text_raw_target"),
+      ),
+    ).toBe(true);
 
     expect(await runMigrations(db)).toEqual([]);
     const restored = await validateIndexSchema(db);

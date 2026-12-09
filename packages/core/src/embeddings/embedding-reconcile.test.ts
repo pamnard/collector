@@ -11,6 +11,93 @@ import {
 } from "./embedding-reconcile.js";
 import { putItemEmbedding } from "./embedding-store.js";
 
+describe("countVaultEmbeddingCoverage / planOnDemandFolderEmbeddingInputs", () => {
+  let dataDir = "";
+  let db: BetterSqliteMigrator | null = null;
+
+  afterEach(async () => {
+    db?.close();
+    db = null;
+    if (dataDir) {
+      await rm(dataDir, { recursive: true, force: true });
+      dataDir = "";
+    }
+  });
+
+  async function openDb(): Promise<BetterSqliteMigrator> {
+    dataDir = await mkdtemp(join(tmpdir(), "collector-emb-coverage-"));
+    db = BetterSqliteMigrator.open(join(dataDir, "index.db"));
+    await runMigrations(db);
+    await db.execute(
+      `INSERT INTO vaults (id, path, name, description, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, '', 1, ?, ?)`,
+      ["v1", dataDir, "V", "t", "t"],
+    );
+    return db;
+  }
+
+  it("counts ready vs total title-signal items", async () => {
+    const { countVaultEmbeddingCoverage } = await import(
+      "./embedding-reconcile.js"
+    );
+    const sql = await openDb();
+    await sql.execute(
+      `INSERT INTO items (
+        id, vault_id, title, description, content_type, source_type,
+        metadata_json, properties_json, has_content_file, folder_path,
+        created_at, updated_at, content_revision, word_count, character_count
+      ) VALUES
+        ('a.md', 'v1', 'Alpha', '', 'note', 'manual', '{}', '{}', 0, 'notes', 't', 't', 1, 0, 0),
+        ('b.md', 'v1', 'Beta', '', 'note', 'manual', '{}', '{}', 0, 'notes', 't', 't', 1, 0, 0)`,
+    );
+    await putItemEmbedding(sql, {
+      itemId: "a.md",
+      modelId: EMBEDDING_MODEL_ID,
+      contentRevision: 1,
+      inputFingerprint: "fp",
+      vector: new Float32Array(EMBEDDING_DIMS).fill(0.1),
+      updatedAt: "t",
+    });
+
+    const coverage = await countVaultEmbeddingCoverage(
+      sql,
+      "v1",
+      EMBEDDING_MODEL_ID,
+    );
+    expect(coverage).toEqual({ ready: 1, total: 2 });
+  });
+
+  it("plans on-demand inputs for the open item and missing folder neighbors", async () => {
+    const { planOnDemandFolderEmbeddingInputs } = await import(
+      "./embedding-reconcile.js"
+    );
+    const sql = await openDb();
+    for (const [id, title] of [
+      ["notes/a.md", "Alpha"],
+      ["notes/b.md", "Beta"],
+      ["other/c.md", "Other"],
+    ] as const) {
+      await sql.execute(
+        `INSERT INTO items (
+          id, vault_id, title, description, content_type, source_type,
+          metadata_json, properties_json, has_content_file, folder_path,
+          created_at, updated_at, content_revision, word_count, character_count
+        ) VALUES (?, 'v1', ?, '', 'note', 'manual', '{}', '{}', 0, ?, 't', 't', 1, 0, 0)`,
+        [id, title, id.includes("notes") ? "notes" : "other"],
+      );
+    }
+
+    const inputs = await planOnDemandFolderEmbeddingInputs(sql, {
+      vaultId: "v1",
+      modelId: EMBEDDING_MODEL_ID,
+      itemId: "notes/a.md",
+      neighborLimit: 24,
+    });
+    const ids = inputs.map((row) => row.itemId).sort();
+    expect(ids).toEqual(["notes/a.md", "notes/b.md"]);
+  });
+});
+
 describe("planEmbeddingReconcileTick (#742)", () => {
   let dataDir = "";
   let db: BetterSqliteMigrator | null = null;

@@ -76,6 +76,7 @@ export class SqlVaultIndexAdapter implements VaultIndexAdapter {
   removeUserEdge;
   listUserEdges;
   listTextBacklinkSources;
+  listItemBacklinkSourcesFromEdges;
   queryWantedLinkTargets;
   listWantedLinkTargetSources;
   queryBrokenOutgoingLinkSources;
@@ -127,6 +128,8 @@ export class SqlVaultIndexAdapter implements VaultIndexAdapter {
     this.removeUserEdge = edgesSelectStubs.removeUserEdge;
     this.listUserEdges = edgesSelectStubs.listUserEdges;
     this.listTextBacklinkSources = edgesSelectStubs.listTextBacklinkSources;
+    this.listItemBacklinkSourcesFromEdges =
+      edgesSelectStubs.listItemBacklinkSourcesFromEdges;
     this.queryWantedLinkTargets = edgesSelectStubs.queryWantedLinkTargets;
     this.listWantedLinkTargetSources =
       edgesSelectStubs.listWantedLinkTargetSources;
@@ -158,7 +161,6 @@ export class SqlVaultIndexAdapter implements VaultIndexAdapter {
 export class SqlVaultIndexStore extends SqlVaultIndexAdapter {
   readonly listItemIdTitles;
   readonly listItemFtsBodies;
-  readonly vaultItemsContentGeneration;
   readonly findItemIdByUrl;
 
   constructor(selector: SqlIndexStoreDb) {
@@ -174,7 +176,6 @@ export class SqlVaultIndexStore extends SqlVaultIndexAdapter {
 
     this.listItemIdTitles = catalog.listItemIdTitles;
     this.listItemFtsBodies = catalog.listItemFtsBodies;
-    this.vaultItemsContentGeneration = catalog.vaultItemsContentGeneration;
     this.findItemIdByUrl = nav.findItemIdByUrl;
 
     this.upsertTag = (tag: Tag, vaultId: string) =>
@@ -215,6 +216,7 @@ export class SqlVaultIndexStore extends SqlVaultIndexAdapter {
     this.removeUserEdge = edges.removeUserEdge;
     this.listUserEdges = edges.listUserEdges;
     this.listTextBacklinkSources = edges.listTextBacklinkSources;
+    this.listItemBacklinkSourcesFromEdges = edges.listItemBacklinkSourcesFromEdges;
     this.queryWantedLinkTargets = edges.queryWantedLinkTargets;
     this.listWantedLinkTargetSources = edges.listWantedLinkTargetSources;
     this.queryBrokenOutgoingLinkSources = edges.queryBrokenOutgoingLinkSources;

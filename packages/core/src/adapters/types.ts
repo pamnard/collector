@@ -254,6 +254,10 @@ export interface VaultIndexAdapter {
   listTextBacklinkSources(
     targetItemId: string,
   ): Promise<Array<{ id: string; title: string }>>;
+  /** UI backlinks from item_edges (resolved + title/path raw matches). */
+  listItemBacklinkSourcesFromEdges(
+    targetItemId: string,
+  ): Promise<Array<{ id: string; title: string }>>;
   /** Paginated wanted / missing text-link targets (#595). */
   queryWantedLinkTargets(
     vaultId: string,

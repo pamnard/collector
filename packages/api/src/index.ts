@@ -107,6 +107,7 @@ export {
   type TelegramSyncSettings,
   type TelegramSyncSettingsPatch,
   type DerivedCatchUpStatus,
+  type EmbeddingCatchUpStatus,
   type VaultIndexSyncStatus,
   type VaultPresentationChangeKind,
   type VaultPresentationChangedPayload,

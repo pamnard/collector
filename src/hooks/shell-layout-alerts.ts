@@ -38,6 +38,7 @@ export const SHELL_LAYOUT_ALERT_IDS = {
   loading: "layout-dashboard-loading",
   indexing: "layout-indexing",
   derivedCatchUp: "layout-derived-catch-up",
+  embeddingCatchUp: "layout-embedding-catch-up",
   error: "layout-dashboard-error",
   update: "layout-update",
 } as const;

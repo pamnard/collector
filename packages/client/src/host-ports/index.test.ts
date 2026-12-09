@@ -220,6 +220,7 @@ describe("createHostIndexPort (#767 / #888)", () => {
         status: "running",
         pending: 2,
         running: 1,
+        embeddings: { status: "idle", ready: 0, total: 0 },
       };
       runtime.derivedCatchUpStatus.set(running);
 
@@ -239,6 +240,7 @@ describe("createHostIndexPort (#767 / #888)", () => {
         status: "idle",
         pending: 0,
         running: 0,
+        embeddings: { status: "idle", ready: 0, total: 0 },
       };
       const witness: DerivedCatchUpStatus[] = [];
       const witnessSub = createHostIndexPort(

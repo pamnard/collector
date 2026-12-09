@@ -67,6 +67,25 @@ export function createVaultSyncController(
   >();
   const watcherDisabledVaultIds = new Set<string>();
 
+  function maybeStartVaultWatcher(
+    vaultId: string,
+    vaultPath: string,
+    options?: { requireNotWatching?: boolean },
+  ): void {
+    if (deps.isRuntimeClosed() || watcherDisabledVaultIds.has(vaultId)) {
+      return;
+    }
+    if (
+      options?.requireNotWatching === true &&
+      deps.vaultFsWatcher.isWatching()
+    ) {
+      return;
+    }
+    void deps.vaultFsWatcher.start(vaultId, vaultPath).catch((error: unknown) => {
+      console.error("[collector] start vault filesystem watcher:", error);
+    });
+  }
+
   function addVaultSyncListener(
     vaultId: string,
     listener: {
@@ -122,15 +141,7 @@ export function createVaultSyncController(
     vaultPath: string,
   ): Promise<void> {
     if (syncedVaultIds.has(vaultId)) {
-      if (
-        !deps.isRuntimeClosed() &&
-        !watcherDisabledVaultIds.has(vaultId) &&
-        !deps.vaultFsWatcher.isWatching()
-      ) {
-        void deps.vaultFsWatcher.start(vaultId, vaultPath).catch((error: unknown) => {
-          console.error("[collector] start vault filesystem watcher:", error);
-        });
-      }
+      maybeStartVaultWatcher(vaultId, vaultPath, { requireNotWatching: true });
       return;
     }
     const inflight = vaultSyncPromises.get(vaultId);
@@ -247,14 +258,7 @@ export function createVaultSyncController(
           ftsReady,
         });
         emitComplete(vaultId);
-        if (
-          !deps.isRuntimeClosed() &&
-          !watcherDisabledVaultIds.has(vaultId)
-        ) {
-          void deps.vaultFsWatcher.start(vaultId, vaultPath).catch((error: unknown) => {
-            console.error("[collector] start vault filesystem watcher:", error);
-          });
-        }
+        maybeStartVaultWatcher(vaultId, vaultPath);
       } catch (error) {
         publishRunningStatus.cancel();
         deps.vaultIndexSyncStatus.set({
@@ -279,6 +283,15 @@ export function createVaultSyncController(
     reason: "kickoff" | "force" | "recovery" = "kickoff",
   ): void {
     deps.vaultLayoutGuard.schedule(vaultId, vaultPath);
+    if (reason === "kickoff") {
+      if (syncedVaultIds.has(vaultId)) {
+        maybeStartVaultWatcher(vaultId, vaultPath, { requireNotWatching: true });
+        return;
+      }
+      if (vaultSyncPromises.has(vaultId)) {
+        return;
+      }
+    }
     void enqueueVaultIndexSync(deps.requireJobs(), {
       vaultId,
       vaultPath,

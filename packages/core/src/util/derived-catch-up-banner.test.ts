@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { DerivedCatchUpStatus } from "@collector/api";
-import { formatDerivedCatchUpBannerLabel } from "./derived-catch-up-banner.js";
+import {
+  formatDerivedCatchUpBannerLabel,
+  formatEmbeddingCatchUpBannerLabel,
+} from "./derived-catch-up-banner.js";
 import { derivedCatchUpAlertDecision } from "../../../../src/hooks/shell-layout-alerts.ts";
 
 function status(
@@ -86,5 +89,19 @@ describe("derived catch-up banner decision (status → visible / branch)", () =>
     );
 
     expect(idle).toBe(running);
+  });
+});
+
+describe("formatEmbeddingCatchUpBannerLabel", () => {
+  it("shows ready/total when total is positive", () => {
+    expect(
+      formatEmbeddingCatchUpBannerLabel({ ready: 900, total: 7625 }),
+    ).toBe("Индексация рекомендаций… 900/7625");
+  });
+
+  it("omits counts when total is zero", () => {
+    expect(formatEmbeddingCatchUpBannerLabel({ ready: 0, total: 0 })).toBe(
+      "Индексация рекомендаций…",
+    );
   });
 });

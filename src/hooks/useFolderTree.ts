@@ -8,11 +8,23 @@ import { subscribeFolderTreeLive } from "../lib/folder-tree-live";
 
 const FOLDER_TREE_RECOUNT_ERROR_ID = "folder-tree-recount-error";
 
-export function useFolderTree(vaultRevision: number): FolderTreeNode[] {
+export type UseFolderTreeOptions = {
+  /** When false, skip disk reconcile / subscribe (e.g. move dialog closed). */
+  enabled?: boolean;
+};
+
+export function useFolderTree(
+  vaultRevision: number,
+  options: UseFolderTreeOptions = {},
+): FolderTreeNode[] {
+  const enabled = options.enabled !== false;
   const [tree, setTree] = useState<FolderTreeNode[]>([]);
   const alerts = useAlerts();
 
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     const controller = new AbortController();
 
     getCollectorService().folders.subscribeFolderTree(
@@ -24,9 +36,12 @@ export function useFolderTree(vaultRevision: number): FolderTreeNode[] {
     return () => {
       controller.abort();
     };
-  }, [vaultRevision]);
+  }, [vaultRevision, enabled]);
 
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     return subscribeFolderTreeLive({
       onDeltas(deltas) {
         setTree((current) => patchFolderTreeItemCounts(current, deltas));
@@ -46,7 +61,7 @@ export function useFolderTree(vaultRevision: number): FolderTreeNode[] {
           });
       },
     });
-  }, [alerts]);
+  }, [alerts, enabled]);
 
   return tree;
 }

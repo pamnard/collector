@@ -1,8 +1,12 @@
 import type { SqlReader } from "@collector/db";
+import { folderPathAncestorChain } from "@collector/shared";
 import type { ItemEmbeddingRefreshInput } from "../adapters/types.js";
 import { sqlInPlaceholders } from "../index/sql-index-helpers.js";
 import { buildEmbedText } from "./build-embed-text.js";
 import { EMBED_MIN_TITLE_CHARS } from "./constants.js";
+
+/** Max missing neighbors to encode with the open item for related teasers. */
+export const DEFAULT_ON_DEMAND_FOLDER_NEIGHBOR_LIMIT = 24;
 
 export type EmbeddingReconcileTickOptions = {
   vaultId: string;
@@ -128,14 +132,8 @@ export async function planEmbeddingReconcileTick(
 
   for (const row of candidates) {
     const tagNames = tagsByItemId.get(row.item_id) ?? [];
-    // Title alone is enough for buildEmbedText signal; body only upgrades mode.
-    if (
-      buildEmbedText({
-        title: row.title,
-        description: row.description,
-        tagNames,
-      }) === null
-    ) {
+    const input = provisionalEmbeddingInputFromRow(row, tagNames);
+    if (input === null) {
       skippedNoSignal += 1;
       // Once the batch is full, do not advance past deferred signal rows
       // (SQL TRIM vs JS trim can leave whitespace-only titles in the window).
@@ -148,13 +146,7 @@ export async function planEmbeddingReconcileTick(
       deferred += 1;
       continue;
     }
-    provisional.push({
-      itemId: row.item_id,
-      title: row.title,
-      description: row.description,
-      tagNames,
-      contentRevision: row.content_revision,
-    });
+    provisional.push(input);
     lastConsumedId = row.item_id;
   }
 
@@ -181,6 +173,195 @@ export async function planEmbeddingReconcileTick(
     },
     nextAfterItemId: lastConsumedId,
   };
+}
+
+export type VaultEmbeddingCoverage = {
+  ready: number;
+  total: number;
+};
+
+/** Count vault items with enough title signal vs ready vectors for modelId. */
+export async function countVaultEmbeddingCoverage(
+  db: SqlReader,
+  vaultId: string,
+  modelId: string,
+): Promise<VaultEmbeddingCoverage> {
+  if (!vaultId.trim()) {
+    throw new Error("embedding coverage vaultId is required");
+  }
+  if (!modelId.trim()) {
+    throw new Error("embedding coverage modelId is required");
+  }
+  const rows = await db.select<{ total: number; ready: number }>(
+    `SELECT
+       COUNT(*) AS total,
+       SUM(CASE WHEN e.item_id IS NOT NULL AND e.model_id = ? THEN 1 ELSE 0 END) AS ready
+     FROM items i
+     LEFT JOIN item_embeddings e ON e.item_id = i.id
+     WHERE i.vault_id = ?
+       AND LENGTH(TRIM(i.title)) >= ?`,
+    [modelId, vaultId, EMBED_MIN_TITLE_CHARS],
+  );
+  const row = rows[0];
+  if (row === undefined) {
+    throw new Error("embedding coverage query returned no row");
+  }
+  return {
+    total: Number(row.total),
+    ready: Number(row.ready ?? 0),
+  };
+}
+
+export type OnDemandFolderEmbeddingOptions = {
+  vaultId: string;
+  modelId: string;
+  itemId: string;
+  /**
+   * Missing neighbors in the folder ancestor chain to encode with the item.
+   * `0` = open item only (no neighbor scan).
+   */
+  neighborLimit?: number;
+};
+
+/**
+ * Build refresh inputs for the open item (if missing) plus up to neighborLimit
+ * missing/stale neighbors in its folder ancestor chain (`0` = open item only).
+ */
+export async function planOnDemandFolderEmbeddingInputs(
+  db: SqlReader,
+  options: OnDemandFolderEmbeddingOptions,
+): Promise<ItemEmbeddingRefreshInput[]> {
+  if (!options.vaultId.trim()) {
+    throw new Error("on-demand embeddings vaultId is required");
+  }
+  if (!options.modelId.trim()) {
+    throw new Error("on-demand embeddings modelId is required");
+  }
+  if (!options.itemId.trim()) {
+    throw new Error("on-demand embeddings itemId is required");
+  }
+  const neighborLimit =
+    options.neighborLimit ?? DEFAULT_ON_DEMAND_FOLDER_NEIGHBOR_LIMIT;
+  if (neighborLimit < 0) {
+    throw new Error("on-demand embeddings neighborLimit must be >= 0");
+  }
+
+  const metaRows = await db.select<{
+    vault_id: string;
+    folder_path: string;
+    title: string;
+    description: string;
+    content_revision: number;
+    embedding_model_id: string | null;
+  }>(
+    `SELECT i.vault_id AS vault_id,
+            i.folder_path AS folder_path,
+            i.title AS title,
+            i.description AS description,
+            i.content_revision AS content_revision,
+            e.model_id AS embedding_model_id
+     FROM items i
+     LEFT JOIN item_embeddings e ON e.item_id = i.id
+     WHERE i.id = ?`,
+    [options.itemId],
+  );
+  const meta = metaRows[0];
+  if (meta === undefined || meta.vault_id !== options.vaultId) {
+    return [];
+  }
+
+  const allowedFolders = folderPathAncestorChain(meta.folder_path);
+  const metaById = new Map<string, CandidateRow>();
+  const queryNeedsEncode =
+    meta.embedding_model_id === null ||
+    meta.embedding_model_id !== options.modelId;
+  if (queryNeedsEncode) {
+    metaById.set(options.itemId, {
+      item_id: options.itemId,
+      title: meta.title,
+      description: meta.description,
+      content_revision: meta.content_revision,
+    });
+  }
+
+  if (neighborLimit > 0) {
+    const neighborRows = await db.select<CandidateRow>(
+      `SELECT i.id AS item_id,
+              i.title AS title,
+              i.description AS description,
+              i.content_revision AS content_revision
+       FROM items i
+       LEFT JOIN item_embeddings e ON e.item_id = i.id
+       WHERE i.vault_id = ?
+         AND i.id != ?
+         AND i.folder_path IN (${sqlInPlaceholders(allowedFolders.length)})
+         AND (e.item_id IS NULL OR e.model_id != ?)
+         AND LENGTH(TRIM(i.title)) >= ?
+       ORDER BY i.id ASC
+       LIMIT ?`,
+      [
+        options.vaultId,
+        options.itemId,
+        ...allowedFolders,
+        options.modelId,
+        EMBED_MIN_TITLE_CHARS,
+        neighborLimit,
+      ],
+    );
+    for (const row of neighborRows) {
+      metaById.set(row.item_id, row);
+    }
+  }
+
+  if (metaById.size === 0) {
+    return [];
+  }
+
+  // On-demand related path: title/desc/tags are enough; skip FTS body load.
+  return provisionalEmbeddingInputsFromRows(db, [...metaById.values()]);
+}
+
+function provisionalEmbeddingInputFromRow(
+  row: CandidateRow,
+  tagNames: string[],
+): ItemEmbeddingRefreshInput | null {
+  if (
+    buildEmbedText({
+      title: row.title,
+      description: row.description,
+      tagNames,
+    }) === null
+  ) {
+    return null;
+  }
+  return {
+    itemId: row.item_id,
+    title: row.title,
+    description: row.description,
+    tagNames,
+    contentRevision: row.content_revision,
+  };
+}
+
+async function provisionalEmbeddingInputsFromRows(
+  db: SqlReader,
+  rows: CandidateRow[],
+): Promise<ItemEmbeddingRefreshInput[]> {
+  const tagsByItemId = await loadTagNamesByItemId(
+    db,
+    rows.map((row) => row.item_id),
+  );
+  const out: ItemEmbeddingRefreshInput[] = [];
+  for (const row of rows) {
+    const input = provisionalEmbeddingInputFromRow(
+      row,
+      tagsByItemId.get(row.item_id) ?? [],
+    );
+    if (input !== null) {
+      out.push(input);
+    }
+  }
+  return out;
 }
 
 async function loadTagNamesByItemId(

@@ -45,7 +45,6 @@ const ItemDetailSourceEditor = lazy(() =>
 export function ItemDetailPage() {
   const navigate = useNavigate();
   const { vaultRevision } = useShell();
-  const folders = useFolderTree(vaultRevision);
   const detail = useItemDetail();
   const {
     item,
@@ -95,6 +94,8 @@ export function ItemDetailPage() {
       handleItemUpdated();
     },
   });
+
+  const folders = useFolderTree(vaultRevision, { enabled: moveOpen });
 
   const alerts = useAlerts();
   useDismissAlertsOnUnmount([

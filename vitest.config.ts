@@ -28,6 +28,8 @@ export default defineConfig({
       "src/lib/related-semantic-items.test.ts",
       "src/lib/resolve-drop-target-folder.test.ts",
       "src/hooks/item-leaving-after-delete.test.ts",
+      "src/hooks/item-detail/item-detail-load.test.ts",
+      "src/hooks/item-detail/reset-item-detail-edit-session.test.ts",
       // Vitest suites only (node:test files stay on `node --test` / orphan-guard).
       "src/services/collector-client.test.ts",
       "src/services/mcp-setup.test.ts",

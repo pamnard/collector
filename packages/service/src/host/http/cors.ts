@@ -36,6 +36,7 @@ export function corsHeadersForRequest(
     "access-control-allow-origin": origin,
     "access-control-allow-headers": "Authorization, Content-Type",
     "access-control-allow-methods": "GET, HEAD, POST, OPTIONS",
+    "access-control-max-age": "86400",
     vary: "Origin",
   };
 }

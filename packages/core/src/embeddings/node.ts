@@ -3,6 +3,7 @@ export { FakeEmbeddingEngine } from "./fake-engine.js";
 export {
   findSimilarItemIds,
   recomputeItemEmbedding,
+  recomputeItemEmbeddingsBatch,
   suggestItemFolderMoves,
 } from "./item-embeddings.js";
 export type {

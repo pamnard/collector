@@ -7,6 +7,7 @@ import {
   type SqlIndexSelector,
 } from "../index/sql-index-helpers.js";
 import { textLinkCatalogIndexesFromItems } from "../links/text-links-reindex.js";
+import { basename } from "../vault/paths.js";
 import { textEdgeRowsFromBody } from "./text-edge-rows.js";
 import type {
   BrokenOutgoingSourceSort,
@@ -184,6 +185,58 @@ export async function listTextBacklinkSources(
        AND e.resolve_status = 'resolved'
      ORDER BY i.title ASC, i.id ASC`,
     [targetItemId],
+  );
+  return rows.map((row) => ({ id: row.id, title: row.title }));
+}
+
+/**
+ * Backlinks for an item from item_edges: resolved to_id plus unresolved
+ * raw_target matches for title or path (no full FTS body scan; no ambiguous).
+ */
+export async function listItemBacklinkSourcesFromEdges(
+  selector: SqlIndexSelector,
+  targetItemId: string,
+): Promise<BacklinkSource[]> {
+  const metaRows = await selector.select<{ title: string; vault_id: string }>(
+    "SELECT title, vault_id FROM items WHERE id = ?",
+    [targetItemId],
+  );
+  const meta = metaRows[0];
+  if (meta === undefined) {
+    return [];
+  }
+  const title = meta.title.trim();
+  const pathStem = targetItemId.replace(/\.md$/i, "");
+  const rawTargets = new Set<string>();
+  if (title.length > 0) {
+    rawTargets.add(title);
+  }
+  rawTargets.add(targetItemId);
+  if (pathStem !== targetItemId) {
+    rawTargets.add(pathStem);
+  }
+  const stemBase = basename(pathStem);
+  if (stemBase.length > 0) {
+    rawTargets.add(stemBase);
+  }
+  const targets = [...rawTargets];
+
+  const rows = await selector.select<{ id: string; title: string }>(
+    `SELECT DISTINCT i.id AS id, i.title AS title
+     FROM item_edges e
+     INNER JOIN items i ON i.id = e.from_id
+     WHERE e.vault_id = ?
+       AND e.source = 'text'
+       AND e.from_id != ?
+       AND (
+         (e.resolve_status = 'resolved' AND e.to_id = ?)
+         OR (
+           e.resolve_status = 'unresolved'
+           AND e.raw_target IN (${sqlInPlaceholders(targets.length)})
+         )
+       )
+     ORDER BY i.title ASC, i.id ASC`,
+    [meta.vault_id, targetItemId, targetItemId, ...targets],
   );
   return rows.map((row) => ({ id: row.id, title: row.title }));
 }

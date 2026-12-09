@@ -1,38 +1,73 @@
 /**
  * Derived index catch-up status (#767).
  * Observes `itemDerivedRefresh` job queue depth — not VaultIndexSyncStatus.
+ * Also carries embedding / related-items progress on the same channel.
  */
 
 import type {
   DerivedCatchUpStatus,
+  EmbeddingCatchUpStatus,
   JobStats,
   Subscription,
 } from "@collector/api";
 import { subscriptionFromTeardown } from "@collector/api";
-import { itemDerivedRefreshJobType } from "@collector/shared";
+import {
+  itemDerivedRefreshJobType,
+  refreshEmbeddingsJobType,
+} from "@collector/shared";
 
-export type { DerivedCatchUpStatus } from "@collector/api";
+export type { DerivedCatchUpStatus, EmbeddingCatchUpStatus } from "@collector/api";
+
+const IDLE_EMBEDDINGS: EmbeddingCatchUpStatus = {
+  status: "idle",
+  ready: 0,
+  total: 0,
+};
 
 const IDLE_STATUS: DerivedCatchUpStatus = {
   vaultId: null,
   status: "idle",
   pending: 0,
   running: 0,
+  embeddings: { ...IDLE_EMBEDDINGS },
 };
 
 export function deriveCatchUpStatusFromJobStats(
   stats: JobStats,
   vaultId: string | null,
+  options: {
+    embeddingReconcileActive?: boolean;
+    embeddingCoverage?: { ready: number; total: number } | null;
+  } = {},
 ): DerivedCatchUpStatus {
   const typeStats = stats.byType[itemDerivedRefreshJobType.id];
   const pending = typeStats?.pending ?? 0;
   const running = typeStats?.running ?? 0;
   const active = pending + running > 0;
+
+  const embStats = stats.byType[refreshEmbeddingsJobType.id];
+  const embPending = embStats?.pending ?? 0;
+  const embRunning = embStats?.running ?? 0;
+  const embJobsActive = embPending + embRunning > 0;
+  const embActive =
+    embJobsActive || options.embeddingReconcileActive === true;
+
+  let embeddings: EmbeddingCatchUpStatus = { ...IDLE_EMBEDDINGS };
+  if (embActive) {
+    const coverage = options.embeddingCoverage;
+    embeddings = {
+      status: "running",
+      ready: coverage?.ready ?? 0,
+      total: coverage?.total ?? 0,
+    };
+  }
+
   return {
-    vaultId: active ? vaultId : null,
+    vaultId: active || embActive ? vaultId : null,
     status: active ? "running" : "idle",
     pending,
     running,
+    embeddings,
   };
 }
 
@@ -45,7 +80,10 @@ export interface DerivedCatchUpStatusStore {
 export function createDerivedCatchUpStatusStore(
   initial: DerivedCatchUpStatus = IDLE_STATUS,
 ): DerivedCatchUpStatusStore {
-  let status: DerivedCatchUpStatus = { ...initial };
+  let status: DerivedCatchUpStatus = {
+    ...initial,
+    embeddings: { ...initial.embeddings },
+  };
   const listeners = new Set<(status: DerivedCatchUpStatus) => void>();
 
   return {
@@ -60,29 +98,40 @@ export function createDerivedCatchUpStatusStore(
       return status;
     },
     set(next) {
+      if (next.embeddings === undefined) {
+        throw new Error("DerivedCatchUpStatus.embeddings is required");
+      }
       const prev = status;
       if (
         prev.vaultId === next.vaultId &&
         prev.status === next.status &&
         prev.pending === next.pending &&
-        prev.running === next.running
+        prev.running === next.running &&
+        prev.embeddings.status === next.embeddings.status &&
+        prev.embeddings.ready === next.embeddings.ready &&
+        prev.embeddings.total === next.embeddings.total
       ) {
         return;
       }
-      status = next;
+      status = { ...next, embeddings: { ...next.embeddings } };
       for (const listener of listeners) {
-        listener(next);
+        listener(status);
       }
     },
   };
 }
 
 const DERIVED_CATCH_UP_REFRESH_DEBOUNCE_MS = 100;
+const EMBEDDING_COVERAGE_CACHE_MS = 2_000;
 
 export function createDerivedCatchUpStatusRefresher(deps: {
   store: DerivedCatchUpStatusStore;
   stats: () => Promise<JobStats>;
   getActiveVaultId: () => string | null;
+  isEmbeddingReconcileActive?: () => boolean;
+  loadEmbeddingCoverage?: (
+    vaultId: string,
+  ) => Promise<{ ready: number; total: number } | null>;
 }): {
   refresh: (immediate?: boolean) => Promise<void>;
   dispose: () => void;
@@ -90,6 +139,11 @@ export function createDerivedCatchUpStatusRefresher(deps: {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inflight: Promise<void> | null = null;
   let disposed = false;
+  let coverageCache: {
+    vaultId: string;
+    atMs: number;
+    value: { ready: number; total: number } | null;
+  } | null = null;
 
   async function flush(): Promise<void> {
     if (disposed) {
@@ -99,10 +153,43 @@ export function createDerivedCatchUpStatusRefresher(deps: {
     if (disposed) {
       return;
     }
-    const next = deriveCatchUpStatusFromJobStats(
-      stats,
-      deps.getActiveVaultId(),
-    );
+    const vaultId = deps.getActiveVaultId();
+    const embeddingReconcileActive =
+      deps.isEmbeddingReconcileActive?.() === true;
+    const nextPreview = deriveCatchUpStatusFromJobStats(stats, vaultId, {
+      embeddingReconcileActive,
+    });
+    const embActive = nextPreview.embeddings.status === "running";
+
+    let embeddingCoverage: { ready: number; total: number } | null = null;
+    if (embActive && vaultId && deps.loadEmbeddingCoverage) {
+      const now = Date.now();
+      if (
+        coverageCache !== null &&
+        coverageCache.vaultId === vaultId &&
+        now - coverageCache.atMs < EMBEDDING_COVERAGE_CACHE_MS
+      ) {
+        embeddingCoverage = coverageCache.value;
+      } else {
+        embeddingCoverage = await deps.loadEmbeddingCoverage(vaultId);
+        if (disposed) {
+          return;
+        }
+        coverageCache = {
+          vaultId,
+          atMs: Date.now(),
+          value: embeddingCoverage,
+        };
+      }
+    }
+
+    const next =
+      embeddingCoverage === null
+        ? nextPreview
+        : deriveCatchUpStatusFromJobStats(stats, vaultId, {
+            embeddingReconcileActive,
+            embeddingCoverage,
+          });
     deps.store.set(next);
   }
 

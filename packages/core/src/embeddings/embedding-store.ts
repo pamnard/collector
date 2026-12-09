@@ -77,6 +77,28 @@ export async function getItemEmbedding(
   return row ? rowToEmbedding(row) : null;
 }
 
+export async function getItemEmbeddingsByIds(
+  db: SqlReader,
+  itemIds: readonly string[],
+): Promise<Map<string, ItemEmbeddingRow>> {
+  const out = new Map<string, ItemEmbeddingRow>();
+  if (itemIds.length === 0) {
+    return out;
+  }
+  const placeholders = Array.from({ length: itemIds.length }, () => "?").join(
+    ", ",
+  );
+  const rows = await db.select<EmbeddingSqlRow>(
+    `SELECT item_id, model_id, content_revision, input_fingerprint, dims, vector, updated_at
+     FROM item_embeddings WHERE item_id IN (${placeholders})`,
+    [...itemIds],
+  );
+  for (const row of rows) {
+    out.set(row.item_id, rowToEmbedding(row));
+  }
+  return out;
+}
+
 export async function deleteItemEmbedding(
   db: SqlExecutor,
   itemId: string,

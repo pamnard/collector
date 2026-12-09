@@ -54,6 +54,7 @@ export type { MediaPort } from "./media.js";
 export type { VaultsPort } from "./vaults.js";
 export type {
   DerivedCatchUpStatus,
+  EmbeddingCatchUpStatus,
   IndexPort,
   VaultIndexSyncStatus,
   VaultPresentationChangeKind,

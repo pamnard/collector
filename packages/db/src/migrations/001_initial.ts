@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS item_tags (
   PRIMARY KEY (item_id, tag_id)
 );
 
+CREATE INDEX IF NOT EXISTS idx_item_tags_tag_id ON item_tags(tag_id);
+
 CREATE TABLE IF NOT EXISTS collections (
   id TEXT PRIMARY KEY,
   vault_id TEXT NOT NULL REFERENCES vaults(id) ON DELETE CASCADE,
@@ -162,6 +164,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_item_edges_text_dedup
 CREATE UNIQUE INDEX IF NOT EXISTS idx_item_edges_user_pair
   ON item_edges(vault_id, from_id, to_id)
   WHERE source = 'user';
+CREATE INDEX IF NOT EXISTS idx_item_edges_text_raw_target
+  ON item_edges(vault_id, raw_target, resolve_status)
+  WHERE source = 'text'
+    AND resolve_status IN ('unresolved', 'ambiguous');
 
 -- Marker: FTS content is full on-disk markdown (#534). Absent → recreate index.
 CREATE TABLE IF NOT EXISTS index_build (
