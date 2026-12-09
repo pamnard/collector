@@ -423,14 +423,16 @@ fi
 echo "==> ship playwright + playwright-core for htmlToPdf createRequire (#304)"
 # Resolve from @collector/service (nested or hoisted). Version must match pin —
 # same source ensure-host-chromium uses.
+# createRequire(service/package.json) — not require.resolve({paths:[MSYS]}) —
+# Windows GitHub runners feed MSYS paths into Node and break {paths:[...]}.
 PLAYWRIGHT_SRC="$(
-  node -e "process.stdout.write(require('path').dirname(require.resolve('playwright/package.json',{paths:['$ROOT/packages/service']})))"
+  node -e "const {createRequire}=require('module');const {dirname,join}=require('path');const r=createRequire(join(process.cwd(),'packages','service','package.json'));process.stdout.write(dirname(r.resolve('playwright/package.json')))"
 )"
 PLAYWRIGHT_CORE_SRC="$(
-  node -e "process.stdout.write(require('path').dirname(require.resolve('playwright-core/package.json',{paths:['$ROOT/packages/service']})))"
+  node -e "const {createRequire}=require('module');const {dirname,join}=require('path');const r=createRequire(join(process.cwd(),'packages','service','package.json'));process.stdout.write(dirname(r.resolve('playwright-core/package.json')))"
 )"
-PLAYWRIGHT_RESOLVED="$(node -e "process.stdout.write(require('$PLAYWRIGHT_SRC/package.json').version)")"
-PLAYWRIGHT_CORE_RESOLVED="$(node -e "process.stdout.write(require('$PLAYWRIGHT_CORE_SRC/package.json').version)")"
+PLAYWRIGHT_RESOLVED="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version)" "$PLAYWRIGHT_SRC/package.json")"
+PLAYWRIGHT_CORE_RESOLVED="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).version)" "$PLAYWRIGHT_CORE_SRC/package.json")"
 PLAYWRIGHT_PIN="$(read_pin playwright version)"
 if [[ "$PLAYWRIGHT_RESOLVED" != "$PLAYWRIGHT_PIN" ]]; then
   echo "FAIL: playwright resolved $PLAYWRIGHT_RESOLVED != pin $PLAYWRIGHT_PIN" >&2
