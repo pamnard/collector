@@ -9,15 +9,13 @@ import { flushSync } from "react-dom";
 import type { ItemFile } from "@collector/shared";
 import type { DashboardItemSort } from "@collector/api";
 import {
-  applyDashboardListSnapshot,
   bodyStampsForOrderedIds,
-  orderedIds,
   pruneItemIdFromDashboardLists,
-  type DashboardListSnapshot,
 } from "../../lib/dashboard-commit";
 import { coverMapsForPersistence } from "../../lib/cover-maps";
 import type { CoverController } from "../../lib/cover-controller";
 import { runDashboardCommitToDisplay } from "../../lib/dashboard-commit-to-display";
+import { createDashboardCommitToDisplaySink } from "../../lib/dashboard-commit-sink";
 import { orderDashboardItems } from "../../lib/dashboard-display";
 import {
   buildDashboardQueryCacheEntry,
@@ -30,7 +28,7 @@ import {
   setDashboardQueryCache,
   type DashboardQueryCacheEntry,
 } from "../../services/dashboard-query-cache";
-import { reportServiceError } from "../../services/runtime-error";
+import { createDashboardListSnapshotApplier } from "./create-dashboard-list-snapshot-applier";
 import type {
   DashboardListState,
   StartCoverPathFlight,
@@ -161,45 +159,24 @@ export function useDashboardListState(options: {
 
   /** Single path for working + committed + refs (#655). */
   const applyListSnapshot = useCallback(
-    (snapshot: DashboardListSnapshot) => {
-      applyDashboardListSnapshot(snapshot, {
-        setItemIds: (ids) => {
-          itemIdsRef.current = ids;
-          setItemIds(ids);
-        },
-        setItemsById: (byId) => {
-          itemsByIdRef.current = byId;
-          setItemsById(byId);
-        },
-        setBodyStamps: (stamps) => {
-          bodyStampsRef.current = stamps;
-        },
-        setStreamEndOffset: (end) => {
-          streamEndOffsetRef.current = end;
-          setStreamEndOffset(end);
-        },
-        setTotalCount: (nextTotal) => {
-          totalCountRef.current = nextTotal;
-          setTotalCount(nextTotal);
-        },
-        setCommittedItems: (items) => {
-          committedItemsRef.current = items;
-          setCommittedItems(items);
-          committedBodyStampsRef.current = bodyStampsForOrderedIds(
-            bodyStampsRef.current,
-            orderedIds(items),
-          );
-        },
-        setCommittedTotalCount: (nextTotal) => {
-          committedTotalCountRef.current = nextTotal;
-          setCommittedTotalCount(nextTotal);
-        },
-        setCommittedHasMore,
-        setCoverMaps: (maps) => {
-          covers.replaceMaps(maps);
-        },
-      });
-    },
+    createDashboardListSnapshotApplier({
+      covers,
+      itemIdsRef,
+      itemsByIdRef,
+      bodyStampsRef,
+      streamEndOffsetRef,
+      totalCountRef,
+      committedItemsRef,
+      committedTotalCountRef,
+      committedBodyStampsRef,
+      setItemIds,
+      setItemsById,
+      setStreamEndOffset,
+      setTotalCount,
+      setCommittedItems,
+      setCommittedTotalCount,
+      setCommittedHasMore,
+    }),
     [covers],
   );
 
@@ -241,34 +218,15 @@ export function useDashboardListState(options: {
           startCoverPathFlightRef.current(...args),
         flushSync,
         getCurrentVersion: () => requestVersionRef.current,
-        sink: {
-          applyImmediateCommitted(ordered, nextTotal, hasMore) {
-            setCommittedItems(ordered);
-            setCommittedTotalCount(nextTotal);
-            setCommittedHasMore(hasMore);
-            committedItemsRef.current = ordered;
-            committedTotalCountRef.current = nextTotal;
-          },
-          applyHeldCommitted(ordered, nextTotal, hasMore) {
-            setCommittedItems(ordered);
-            setCommittedTotalCount(nextTotal);
-            setCommittedHasMore(hasMore);
-          },
-          syncCommittedRefs(ordered, nextTotal) {
-            committedItemsRef.current = ordered;
-            committedTotalCountRef.current = nextTotal;
-          },
-          setCommittedBodyStamps(stamps) {
-            committedBodyStampsRef.current = stamps;
-          },
+        sink: createDashboardCommitToDisplaySink({
+          setCommittedItems,
+          setCommittedTotalCount,
+          setCommittedHasMore,
+          committedItemsRef,
+          committedTotalCountRef,
+          committedBodyStampsRef,
           writeQueryCache,
-          onHeldCoverFlightError(err) {
-            reportServiceError(
-              "dashboard cover paths before held list reveal",
-              err,
-            );
-          },
-        },
+        }),
       });
     },
     [covers, startCoverPathFlightRef, writeQueryCache],
