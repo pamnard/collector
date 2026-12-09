@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 
 type MediaOverlayContextValue = {
-  openImage: (src: string, title?: string) => void;
+  openImage: (src: string, title?: string, sourcePath?: string) => void;
 };
 
 const MediaOverlayContext = createContext<MediaOverlayContextValue | null>(null);
@@ -11,7 +11,7 @@ export function MediaOverlayProvider({
   openImage,
 }: {
   children: ReactNode;
-  openImage: (src: string, title?: string) => void;
+  openImage: (src: string, title?: string, sourcePath?: string) => void;
 }) {
   return (
     <MediaOverlayContext.Provider value={{ openImage }}>

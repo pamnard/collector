@@ -4,11 +4,13 @@ import type { ItemFile } from "@collector/shared";
 import type { ItemHeroMedia } from "@collector/api";
 import { useDetailHeroExpanded } from "../../hooks/useDetailHeroExpanded";
 import { imageDisplaySlotById } from "../../lib/image-slot-fit";
+import { resolveLocalVaultMediaPath } from "../../lib/desktop-media-actions";
 import { getUiSession } from "../../services/collector-client";
 import {
   buildDerivedImageAttrs,
   type DerivedImageAttrs,
 } from "../../utils/derived-image-src";
+import { MediaContextMenu } from "../media/MediaContextMenu";
 import { AspectRatio } from "../ui/aspect-ratio";
 import { Button } from "../ui/button";
 import { itemDetailHeroImgClassName } from "./item-detail-hero-media";
@@ -67,34 +69,45 @@ export function ItemDetailHero({
     return null;
   }
 
+  const menuSourcePath = resolveLocalVaultMediaPath(
+    hero.kind === "image"
+      ? (hero.displayPath ?? hero.filePath)
+      : hero.filePath,
+  );
+  const menuKind = hero.kind === "video" ? "video" : "image";
+
+  const heroImage = displayAttrs?.src ? (
+    expanded ? (
+      <img
+        src={displayAttrs.src}
+        srcSet={displayAttrs.srcSet}
+        sizes={displayAttrs.sizes}
+        alt=""
+        className={itemDetailHeroImgClassName(true)}
+      />
+    ) : (
+      <AspectRatio ratio={16 / 9}>
+        <img
+          src={displayAttrs.src}
+          srcSet={displayAttrs.srcSet}
+          sizes={displayAttrs.sizes}
+          alt=""
+          className={itemDetailHeroImgClassName(false)}
+        />
+      </AspectRatio>
+    )
+  ) : (
+    <AspectRatio ratio={16 / 9}>
+      <div className="absolute inset-0 rounded-lg bg-neutral-900" />
+    </AspectRatio>
+  );
+
   return (
     <div className="min-w-0">
       <div className="group relative mx-auto w-full max-w-[900px]">
-        {displayAttrs?.src ? (
-          expanded ? (
-            <img
-              src={displayAttrs.src}
-              srcSet={displayAttrs.srcSet}
-              sizes={displayAttrs.sizes}
-              alt=""
-              className={itemDetailHeroImgClassName(true)}
-            />
-          ) : (
-            <AspectRatio ratio={16 / 9}>
-              <img
-                src={displayAttrs.src}
-                srcSet={displayAttrs.srcSet}
-                sizes={displayAttrs.sizes}
-                alt=""
-                className={itemDetailHeroImgClassName(false)}
-              />
-            </AspectRatio>
-          )
-        ) : (
-          <AspectRatio ratio={16 / 9}>
-            <div className="absolute inset-0 rounded-lg bg-neutral-900" />
-          </AspectRatio>
-        )}
+        <MediaContextMenu sourcePath={menuSourcePath} kind={menuKind}>
+          {heroImage}
+        </MediaContextMenu>
         <Button
           type="button"
           variant="secondary"

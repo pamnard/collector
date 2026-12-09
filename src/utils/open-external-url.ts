@@ -25,3 +25,15 @@ export function handleExternalLinkClick(
   });
   return true;
 }
+
+/** Middle-click (aux button 1) on an external http(s) link. */
+export function handleExternalLinkAuxClick(
+  event: { button: number; preventDefault(): void },
+  href: string | null | undefined,
+  openUrlFn: OpenUrlFn,
+): boolean {
+  if (event.button !== 1) {
+    return false;
+  }
+  return handleExternalLinkClick(event, href, openUrlFn);
+}

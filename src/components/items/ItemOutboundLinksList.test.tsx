@@ -1,8 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import type { OutboundTextLink } from "@collector/api";
 import { itemPathHref } from "@collector/core";
+import { AlertBusProvider } from "../alerts/AlertBusProvider";
 import { ItemOutboundLinksList } from "./ItemOutboundLinksList";
+
+vi.mock("@tauri-apps/plugin-opener", () => ({
+  openUrl: vi.fn(async () => undefined),
+}));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
+  writeText: vi.fn(async () => undefined),
+}));
 
 afterEach(() => {
   cleanup();
@@ -41,15 +50,23 @@ const externalWithAlias: OutboundTextLink = {
   title: null,
 };
 
+function renderList(
+  links: OutboundTextLink[],
+  onNavigate: (itemId: string) => void = () => {},
+) {
+  return render(
+    <AlertBusProvider>
+      <MemoryRouter>
+        <ItemOutboundLinksList links={links} onNavigate={onNavigate} />
+      </MemoryRouter>
+    </AlertBusProvider>,
+  );
+}
+
 describe("ItemOutboundLinksList (#794)", () => {
   it("renders resolved internal link and navigates on click", () => {
     const onNavigate = vi.fn();
-    render(
-      <ItemOutboundLinksList
-        links={[resolvedInternal]}
-        onNavigate={onNavigate}
-      />,
-    );
+    renderList([resolvedInternal], onNavigate);
 
     const link = screen.getByRole("link", { name: "Target title" });
     expect(link).toHaveAttribute(
@@ -67,12 +84,7 @@ describe("ItemOutboundLinksList (#794)", () => {
 
   it("renders unresolved internal as non-navigating text", () => {
     const onNavigate = vi.fn();
-    render(
-      <ItemOutboundLinksList
-        links={[unresolvedInternal]}
-        onNavigate={onNavigate}
-      />,
-    );
+    renderList([unresolvedInternal], onNavigate);
 
     expect(screen.getByText("Missing")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Missing" })).toBeNull();
@@ -81,12 +93,7 @@ describe("ItemOutboundLinksList (#794)", () => {
   });
 
   it("renders external alias with URL hint", () => {
-    render(
-      <ItemOutboundLinksList
-        links={[externalWithAlias]}
-        onNavigate={() => {}}
-      />,
-    );
+    renderList([externalWithAlias]);
 
     const link = screen.getByRole("link", { name: "статья" });
     expect(link).toHaveAttribute("href", "https://example.com/path");

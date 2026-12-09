@@ -6,12 +6,14 @@ import {
   type PlayableMediaKind,
   type PlayableMediaRef,
 } from "../utils/local-media-playback";
+import { resolveLocalVaultMediaPath } from "../lib/desktop-media-actions";
 import { getCollectorService } from "../services/collector-client";
 
 export interface MediaPlayerSession {
   src: string;
   kind: OverlayMediaKind;
   title?: string;
+  sourcePath?: string;
 }
 
 /**
@@ -31,17 +33,26 @@ export function useMediaPlayerOverlay() {
         src: kind === "image" ? path : toDisplayAssetSrc(path),
         kind,
         title,
+        sourcePath: resolveLocalVaultMediaPath(path) ?? undefined,
       });
     },
     [],
   );
 
   const openImageSrc = useCallback(
-    (src: string, title?: string) => {
+    (src: string, title?: string, sourcePath?: string) => {
       if (!src.trim()) {
         return;
       }
-      setSession({ src, kind: "image", title });
+      setSession({
+        src,
+        kind: "image",
+        title,
+        sourcePath:
+          resolveLocalVaultMediaPath(sourcePath) ??
+          resolveLocalVaultMediaPath(src) ??
+          undefined,
+      });
     },
     [],
   );

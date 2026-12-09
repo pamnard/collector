@@ -1,12 +1,14 @@
 import { X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { OverlayMediaKind } from "../../utils/local-media-playback";
+import { MediaContextMenu } from "./MediaContextMenu";
 
 export interface MediaPlayerOverlayProps {
   src: string;
   kind: OverlayMediaKind;
   onClose: () => void;
   title?: string;
+  sourcePath?: string;
 }
 
 function overlayAriaLabel(kind: OverlayMediaKind, title?: string): string {
@@ -32,7 +34,11 @@ export function MediaPlayerOverlay({
   kind,
   onClose,
   title,
+  sourcePath,
 }: MediaPlayerOverlayProps) {
+  const menuOpenRef = useRef(false);
+  const suppressBackdropCloseRef = useRef(false);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -45,13 +51,47 @@ export function MediaPlayerOverlay({
     };
   }, [onClose]);
 
+  const media =
+    kind === "video" ? (
+      <video
+        key={src}
+        src={src}
+        controls
+        autoPlay
+        onClick={(event) => event.stopPropagation()}
+        className="relative z-10 h-full w-full object-contain"
+      />
+    ) : kind === "audio" ? (
+      <audio
+        key={src}
+        src={src}
+        controls
+        autoPlay
+        onClick={(event) => event.stopPropagation()}
+        className="relative z-10 w-full max-w-3xl"
+      />
+    ) : (
+      <img
+        key={src}
+        src={src}
+        alt={title ?? ""}
+        onClick={(event) => event.stopPropagation()}
+        className="relative z-10 max-h-full max-w-full object-contain"
+      />
+    );
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={overlayAriaLabel(kind, title)}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
-      onClick={onClose}
+      onClick={() => {
+        if (menuOpenRef.current || suppressBackdropCloseRef.current) {
+          return;
+        }
+        onClose();
+      }}
     >
       <button
         type="button"
@@ -65,33 +105,24 @@ export function MediaPlayerOverlay({
         <X size={24} />
       </button>
 
-      {kind === "video" ? (
-        <video
-          key={src}
-          src={src}
-          controls
-          autoPlay
-          onClick={(event) => event.stopPropagation()}
-          className="relative z-10 h-full w-full object-contain"
-        />
-      ) : kind === "audio" ? (
-        <audio
-          key={src}
-          src={src}
-          controls
-          autoPlay
-          onClick={(event) => event.stopPropagation()}
-          className="relative z-10 w-full max-w-3xl"
-        />
-      ) : (
-        <img
-          key={src}
-          src={src}
-          alt={title ?? ""}
-          onClick={(event) => event.stopPropagation()}
-          className="relative z-10 max-h-full max-w-full object-contain"
-        />
-      )}
+      <MediaContextMenu
+        sourcePath={sourcePath}
+        kind={kind}
+        filename={title}
+        className="relative z-10 flex max-h-full max-w-full items-center justify-center"
+        onOpenChange={(open) => {
+          menuOpenRef.current = open;
+          if (!open) {
+            // Click that dismissed the menu also hits the backdrop; ignore once.
+            suppressBackdropCloseRef.current = true;
+            queueMicrotask(() => {
+              suppressBackdropCloseRef.current = false;
+            });
+          }
+        }}
+      >
+        {media}
+      </MediaContextMenu>
     </div>
   );
 }

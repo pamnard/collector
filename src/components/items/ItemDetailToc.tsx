@@ -101,6 +101,9 @@ export function ItemDetailToc({ items }: ItemDetailTocProps) {
                 <a
                   href={`#${item.id}`}
                   onClick={(event) => onNavClick(event, item.id)}
+                  onAuxClick={(event) => {
+                    event.preventDefault();
+                  }}
                   aria-current={isActive ? "location" : undefined}
                   className={cn(
                     "text-neutral-600 no-underline hover:text-neutral-900 hover:underline dark:text-neutral-400 dark:hover:text-neutral-100",

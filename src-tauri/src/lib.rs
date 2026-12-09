@@ -1,3 +1,5 @@
+mod desktop_media;
+mod desktop_navigation;
 mod host_runtime;
 mod host_supervisor;
 
@@ -6,14 +8,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use desktop_media::{copy_image_file_to_clipboard, save_local_media_file};
+use desktop_navigation::{
+    classify_navigation_url, classify_new_window_url, ExternalOpenDecision,
+};
 use host_runtime::{
     find_packaged_host_in_roots, resolve_dev_host_cli, resolve_profile_dirs, HostRuntimeError,
     PackagedHostRuntime,
 };
-use host_supervisor::{
-    probe_host_ping, HostConnection, HostSupervisor, HostSupervisorError,
-};
-use tauri::Manager;
+use host_supervisor::{probe_host_ping, HostConnection, HostSupervisor, HostSupervisorError};
+use tauri::webview::NewWindowResponse;
+use tauri::{Manager, Url, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
 use thiserror::Error;
 
 struct HostState {
@@ -32,6 +38,8 @@ enum AppError {
     HostStatePoisoned,
     #[error("main window is unavailable")]
     MainWindowUnavailable,
+    #[error("main window config is missing")]
+    MainWindowConfigMissing,
     #[error("path is empty: {name}")]
     EmptyPath { name: &'static str },
     #[error("path is not valid UTF-8: {0}")]
@@ -241,6 +249,45 @@ fn resolve_packaged_runtime(
     }
 }
 
+fn open_external_url(app: &tauri::AppHandle, url: &Url) {
+    if let Err(error) = app.opener().open_url(url.as_str(), None::<&str>) {
+        eprintln!("collector_open_external_url_failed url={url} error={error:?}");
+    }
+}
+
+fn create_main_window(app: &tauri::AppHandle) -> Result<(), AppError> {
+    let window_config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|window| window.label == "main")
+        .cloned()
+        .ok_or(AppError::MainWindowConfigMissing)?;
+    let allow_dev_localhost = cfg!(debug_assertions);
+    let opener_app = app.clone();
+    let navigation_app = app.clone();
+    WebviewWindowBuilder::from_config(app, &window_config)?
+        .on_new_window(move |url, _features| {
+            if classify_new_window_url(&url) == ExternalOpenDecision::OpenInSystemBrowser {
+                open_external_url(&opener_app, &url);
+            }
+            NewWindowResponse::Deny
+        })
+        .on_navigation(move |url| {
+            match classify_navigation_url(url, allow_dev_localhost) {
+                ExternalOpenDecision::StayInApp => true,
+                ExternalOpenDecision::OpenInSystemBrowser => {
+                    open_external_url(&navigation_app, url);
+                    false
+                }
+                ExternalOpenDecision::Deny => false,
+            }
+        })
+        .build()?;
+    Ok(())
+}
+
 fn run_app() -> Result<(), AppError> {
     #[cfg(desktop)]
     let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(
@@ -259,16 +306,36 @@ fn run_app() -> Result<(), AppError> {
         })
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init());
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init());
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED
+                        | tauri_plugin_window_state::StateFlags::FULLSCREEN,
+                )
+                .build(),
+        );
 
     let app = builder
+        .setup(|app| {
+            create_main_window(app.handle()).map_err(|error| -> Box<dyn std::error::Error> {
+                Box::new(std::io::Error::other(error.to_string()))
+            })?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_host_connection,
             get_mcp_stdio_command,
             save_pdf_file,
             smoke_mark_ready,
+            copy_image_file_to_clipboard,
+            save_local_media_file,
         ])
         .build(tauri::generate_context!())?;
     app.run(|app_handle, event| {

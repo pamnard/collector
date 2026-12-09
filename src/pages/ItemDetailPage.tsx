@@ -302,6 +302,7 @@ export function ItemDetailPage() {
           src={mediaPlayerSession.src}
           kind={mediaPlayerSession.kind}
           title={mediaPlayerSession.title}
+          sourcePath={mediaPlayerSession.sourcePath}
           onClose={closeMediaPlayer}
         />
       )}

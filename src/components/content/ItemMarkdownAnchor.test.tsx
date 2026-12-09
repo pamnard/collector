@@ -2,7 +2,15 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
+import { AlertBusProvider } from "../alerts/AlertBusProvider";
 import { ItemMarkdownAnchor } from "./ItemMarkdownAnchor";
+
+vi.mock("@tauri-apps/plugin-opener", () => ({
+  openUrl: vi.fn(async () => undefined),
+}));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({
+  writeText: vi.fn(async () => undefined),
+}));
 
 vi.mock("../ui/tooltip", async (importOriginal) => {
   const React = await import("react");
@@ -33,12 +41,16 @@ function renderAnchor(
 ): string {
   return renderToStaticMarkup(
     createElement(
-      MemoryRouter,
+      AlertBusProvider,
       null,
       createElement(
-        ItemMarkdownAnchor,
-        { href: props.href },
-        props.children ?? "label",
+        MemoryRouter,
+        null,
+        createElement(
+          ItemMarkdownAnchor,
+          { href: props.href },
+          props.children ?? "label",
+        ),
       ),
     ),
   );
