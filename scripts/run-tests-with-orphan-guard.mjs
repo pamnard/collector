@@ -29,6 +29,8 @@ function run(label, command, args) {
   }
 }
 
+run("build workspace packages", "npm", ["run", "build:packages"]);
+
 const workspaces = [
   "@collector/shared",
   "@collector/db",
