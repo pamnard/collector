@@ -49,32 +49,38 @@ async function recordMigration(db: SqlExecutor, version: number): Promise<void> 
   );
 }
 
+async function tableExists(db: SqlReader, name: string): Promise<boolean> {
+  const rows = await db.select<{ name: string }>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+    [name],
+  );
+  return rows.length > 0;
+}
+
 /**
  * Indexes added to 001_initial after v1 already shipped. Apply without a
- * schema version bump. Do **not** re-run every index from 001 — a legacy or
- * broken `items` table (missing columns) must still open so ensureHealthy can
- * rebuild (#162).
+ * schema version bump. Do **not** fail open when a base table is missing —
+ * incomplete legacy DBs must still open so ensureHealthy can rebuild (#162).
  */
 export async function ensureIndexSchemaIndexes(db: SqlMigrator): Promise<void> {
-  await db.execute(
-    "CREATE INDEX IF NOT EXISTS idx_items_vault_id ON items(vault_id, id)",
-  );
-  await db.execute(
-    "CREATE INDEX IF NOT EXISTS idx_item_tags_tag_id ON item_tags(tag_id)",
-  );
-  // Legacy incomplete DBs may lack item_edges entirely; leave open for #162 rebuild.
-  const itemEdges = await db.select<{ name: string }>(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'item_edges'",
-  );
-  if (itemEdges.length === 0) {
-    return;
+  if (await tableExists(db, "items")) {
+    await db.execute(
+      "CREATE INDEX IF NOT EXISTS idx_items_vault_id ON items(vault_id, id)",
+    );
   }
-  await db.execute(
-    `CREATE INDEX IF NOT EXISTS idx_item_edges_text_raw_target
-     ON item_edges(vault_id, raw_target, resolve_status)
-     WHERE source = 'text'
-       AND resolve_status IN ('unresolved', 'ambiguous')`,
-  );
+  if (await tableExists(db, "item_tags")) {
+    await db.execute(
+      "CREATE INDEX IF NOT EXISTS idx_item_tags_tag_id ON item_tags(tag_id)",
+    );
+  }
+  if (await tableExists(db, "item_edges")) {
+    await db.execute(
+      `CREATE INDEX IF NOT EXISTS idx_item_edges_text_raw_target
+       ON item_edges(vault_id, raw_target, resolve_status)
+       WHERE source = 'text'
+         AND resolve_status IN ('unresolved', 'ambiguous')`,
+    );
+  }
 }
 
 export async function runMigrations(db: SqlMigrator): Promise<number[]> {
