@@ -311,4 +311,82 @@ describe("upsertItemMetadata / upsertItemContent", () => {
     );
     expect(rows[0]?.created_at).toBe(secondCreated);
   });
+
+  it("content batch keeps last source_ref for duplicate external ids", async () => {
+    const { db, index, vault } = await suite.openVaultIndex(
+      "collector-content-batch-src-",
+    );
+    const { meta } = vault;
+    const timestamp = new Date().toISOString();
+    const firstId = createId();
+    const secondId = createId();
+
+    await index.upsertItemMetadataBatch(
+      [
+        {
+          item: noteItemFields(meta.id, firstId, {
+            title: "A",
+            created_at: timestamp,
+            updated_at: timestamp,
+          }),
+          fileMtimeMs: 1,
+        },
+        {
+          item: noteItemFields(meta.id, secondId, {
+            title: "B",
+            created_at: timestamp,
+            updated_at: timestamp,
+          }),
+          fileMtimeMs: 1,
+        },
+      ],
+      meta.id,
+    );
+
+    await index.upsertItemContentBatch([
+      {
+        itemId: firstId,
+        title: "A",
+        description: "",
+        content: "body a",
+        hasContentFile: true,
+        sourceRef: {
+          plugin_id: "twitter",
+          external_id: "ext-1",
+          synced_at: timestamp,
+          metadata: { round: 1 },
+        },
+      },
+      {
+        itemId: secondId,
+        title: "B",
+        description: "",
+        content: "body b",
+        hasContentFile: true,
+        sourceRef: {
+          plugin_id: "twitter",
+          external_id: "ext-1",
+          synced_at: timestamp,
+          metadata: { round: 2 },
+        },
+      },
+    ]);
+
+    const refs = await db.select<{
+      item_id: string;
+      plugin_id: string;
+      external_id: string;
+      metadata_json: string;
+    }>("SELECT item_id, plugin_id, external_id, metadata_json FROM source_refs");
+    expect(refs).toHaveLength(1);
+    expect(refs[0]?.item_id).toBe(secondId);
+    expect(refs[0]?.plugin_id).toBe("twitter");
+    expect(refs[0]?.external_id).toBe("ext-1");
+    expect(JSON.parse(refs[0]!.metadata_json)).toEqual({ round: 2 });
+
+    const fts = await db.select<{ item_id: string; content: string }>(
+      "SELECT item_id, content FROM items_fts ORDER BY item_id",
+    );
+    expect(fts.map((row) => row.content).sort()).toEqual(["body a", "body b"]);
+  });
 });
