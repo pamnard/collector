@@ -6,15 +6,29 @@ import { loadVaultIdTitleCatalog } from "./vault-id-title-catalog.js";
 export type TextLinkCatalogIndexes = {
   idExists: (itemId: string) => boolean;
   idsByTitle: (title: string) => string[];
+  titleById: (itemId: string) => string | null;
 };
 
-/** Build catalog id/title indexes once; reuse across sourceItemId values. */
-export function textLinkCatalogIndexesFromItems(
-  items: ReadonlyArray<{ id: string; title: string }>,
+type CatalogItem = { id: string; title: string };
+
+/**
+ * Cache indexes against frozen catalog arrays from loadVaultIdTitleCatalog.
+ * Mutable test arrays are not cached (Object.isFrozen check).
+ */
+const indexesByFrozenCatalog = new WeakMap<
+  ReadonlyArray<CatalogItem>,
+  TextLinkCatalogIndexes
+>();
+
+function buildTextLinkCatalogIndexes(
+  items: ReadonlyArray<CatalogItem>,
 ): TextLinkCatalogIndexes {
-  const idSet = new Set(items.map((item) => item.id));
+  const idSet = new Set<string>();
   const titleToIds = new Map<string, string[]>();
+  const idToTitle = new Map<string, string>();
   for (const item of items) {
+    idSet.add(item.id);
+    idToTitle.set(item.id, item.title);
     const list = titleToIds.get(item.title);
     if (list) {
       list.push(item.id);
@@ -25,7 +39,24 @@ export function textLinkCatalogIndexesFromItems(
   return {
     idExists: (id) => idSet.has(id),
     idsByTitle: (title) => titleToIds.get(title) ?? [],
+    titleById: (id) => idToTitle.get(id) ?? null,
   };
+}
+
+/** Build catalog id/title indexes once; reuse across sourceItemId values. */
+export function textLinkCatalogIndexesFromItems(
+  items: ReadonlyArray<CatalogItem>,
+): TextLinkCatalogIndexes {
+  if (Object.isFrozen(items)) {
+    const cached = indexesByFrozenCatalog.get(items);
+    if (cached) {
+      return cached;
+    }
+    const indexes = buildTextLinkCatalogIndexes(items);
+    indexesByFrozenCatalog.set(items, indexes);
+    return indexes;
+  }
+  return buildTextLinkCatalogIndexes(items);
 }
 
 /** Bind a source item id onto shared catalog indexes. */
@@ -33,13 +64,17 @@ export function textLinkResolveContextFromIndexes(
   sourceItemId: string,
   indexes: TextLinkCatalogIndexes,
 ): TextLinkResolveContext {
-  return { sourceItemId, ...indexes };
+  return {
+    sourceItemId,
+    idExists: indexes.idExists,
+    idsByTitle: indexes.idsByTitle,
+  };
 }
 
 /** Build resolve maps from a light id/title catalog (no full ItemFile load). */
 export function textLinkResolveContextFromItems(
   sourceItemId: string,
-  items: ReadonlyArray<{ id: string; title: string }>,
+  items: ReadonlyArray<CatalogItem>,
 ): TextLinkResolveContext {
   return textLinkResolveContextFromIndexes(
     sourceItemId,

@@ -7,6 +7,7 @@ import {
 } from "./mermaid-editorial-theme.ts";
 import {
   edgeLabelNodeRepulsion,
+  fixMermaidEdgeLabelsInDom,
   mermaidDisplayError,
   mermaidRenderDomId,
   normalizeMermaidSvgForDisplay,
@@ -103,3 +104,83 @@ describe("edgeLabelNodeRepulsion", () => {
     assert.deepEqual(edgeLabelNodeRepulsion(label, node, 8), { dx: 0, dy: 0 });
   });
 });
+
+describe("fixMermaidEdgeLabelsInDom", () => {
+  function makeRect(box: {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+  }) {
+    return {
+      left: box.left,
+      top: box.top,
+      right: box.right,
+      bottom: box.bottom,
+      width: box.right - box.left,
+      height: box.bottom - box.top,
+      x: box.left,
+      y: box.top,
+      toJSON() {
+        return this;
+      },
+    } as DOMRect;
+  }
+
+  it("measures each node and label once, then applies a single transform", () => {
+    // node:test has no SVG DOM; stub the constructor used by instanceof checks.
+    class FakeSVGGElement {}
+    (
+      globalThis as typeof globalThis & { SVGGElement: typeof FakeSVGGElement }
+    ).SVGGElement = FakeSVGGElement;
+
+    const svg = {
+      getScreenCTM: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
+    };
+
+    let nodeMeasureCount = 0;
+    let labelMeasureCount = 0;
+    const node = Object.assign(new FakeSVGGElement(), {
+      getBoundingClientRect: () => {
+        nodeMeasureCount += 1;
+        return makeRect({ left: 0, top: 0, right: 100, bottom: 50 });
+      },
+    });
+    const label = Object.assign(new FakeSVGGElement(), {
+      ownerSVGElement: svg,
+      attributes: new Map<string, string>(),
+      getAttribute(name: string) {
+        return this.attributes.get(name) ?? null;
+      },
+      setAttribute(name: string, value: string) {
+        this.attributes.set(name, value);
+      },
+      getBoundingClientRect: () => {
+        labelMeasureCount += 1;
+        return makeRect({ left: 10, top: 50, right: 90, bottom: 70 });
+      },
+    });
+
+    const root = {
+      querySelectorAll(selector: string) {
+        if (selector === "g.edgeLabel") {
+          return [label];
+        }
+        if (selector === "g.node") {
+          return [node];
+        }
+        if (selector === "g.edgeLabel foreignObject") {
+          return [];
+        }
+        return [];
+      },
+    } as unknown as ParentNode;
+
+    fixMermaidEdgeLabelsInDom(root);
+
+    assert.equal(nodeMeasureCount, 1);
+    assert.equal(labelMeasureCount, 1);
+    assert.equal(label.getAttribute("transform"), "translate(0, 8)");
+  });
+});
+

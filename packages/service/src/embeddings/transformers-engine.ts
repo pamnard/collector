@@ -6,8 +6,11 @@ import {
   type EmbeddingEngine,
 } from "@collector/core";
 
+/** Cap batch size so one long note does not pad hundreds of short texts. */
+export const TRANSFORMERS_ENCODE_BATCH_SIZE = 16;
+
 type FeatureExtractionPipeline = (
-  text: string,
+  texts: string | string[],
   options: { pooling: "mean"; normalize: boolean },
 ) => Promise<{ data: Float32Array | number[] } | Float32Array>;
 
@@ -15,6 +18,18 @@ export type TransformersEmbeddingEngineOptions = {
   /** Writable directory for Hugging Face model weights (must not be AppImage squashfs). */
   cacheDir: string;
 };
+
+function tensorData(
+  result: { data: Float32Array | number[] } | Float32Array,
+): Float32Array {
+  if (result instanceof Float32Array) {
+    return result;
+  }
+  if (result.data instanceof Float32Array) {
+    return result.data;
+  }
+  return Float32Array.from(result.data);
+}
 
 /**
  * Local Transformers.js engine for paraphrase-multilingual-MiniLM-L12-v2 (#413).
@@ -62,28 +77,36 @@ export class TransformersEmbeddingEngine implements EmbeddingEngine {
     if (texts.length === 0) {
       return [];
     }
-    const extractor = await this.getPipeline();
-    const out: Float32Array[] = [];
     for (const text of texts) {
       if (text.trim().length === 0) {
         throw new Error("TransformersEmbeddingEngine.encode empty text");
       }
-      const result = await extractor(text, {
+    }
+
+    const extractor = await this.getPipeline();
+    const out: Float32Array[] = [];
+
+    for (
+      let offset = 0;
+      offset < texts.length;
+      offset += TRANSFORMERS_ENCODE_BATCH_SIZE
+    ) {
+      const batch = texts.slice(offset, offset + TRANSFORMERS_ENCODE_BATCH_SIZE);
+      const result = await extractor(batch, {
         pooling: "mean",
         normalize: true,
       });
-      const data =
-        result instanceof Float32Array
-          ? result
-          : result.data instanceof Float32Array
-            ? result.data
-            : Float32Array.from(result.data);
-      if (data.length !== this.dims) {
+      const data = tensorData(result);
+      const expected = batch.length * this.dims;
+      if (data.length !== expected) {
         throw new Error(
-          `TransformersEmbeddingEngine dims mismatch: got ${data.length}, expected ${this.dims}`,
+          `TransformersEmbeddingEngine dims mismatch: got ${data.length}, expected ${expected}`,
         );
       }
-      out.push(new Float32Array(data));
+      for (let i = 0; i < batch.length; i += 1) {
+        const start = i * this.dims;
+        out.push(data.slice(start, start + this.dims));
+      }
     }
     return out;
   }

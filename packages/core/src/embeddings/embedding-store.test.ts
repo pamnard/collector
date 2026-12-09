@@ -1,15 +1,18 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runMigrations } from "@collector/db";
 import { BetterSqliteMigrator } from "../../../db/src/testing/better-sqlite.js";
 import {
   deleteItemEmbedding,
+  deleteItemEmbeddingsBatch,
   getItemEmbedding,
+  getItemEmbeddingsByIds,
   listItemEmbeddingsForModel,
   listItemEmbeddingsForModelInFolders,
   putItemEmbedding,
+  putItemEmbeddingsBatch,
   rewriteItemEmbeddingId,
   rewriteItemEmbeddingIds,
 } from "./embedding-store.js";
@@ -198,5 +201,80 @@ describe("item embedding store", () => {
         { oldId: "B", newId: "C" },
       ]),
     ).rejects.toThrow(/overlapping old\/new ids/);
+  });
+
+  it("upserts and deletes embeddings in batches", async () => {
+    const sql = await openDb();
+    await sql.execute(
+      `INSERT INTO vaults (id, path, name, description, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, '', 1, ?, ?)`,
+      ["v1", dataDir, "V", "t", "t"],
+    );
+    for (const id of ["a.md", "b.md", "c.md"]) {
+      await sql.execute(
+        `INSERT INTO items (
+          id, vault_id, title, description, content_type, source_type,
+          metadata_json, properties_json, has_content_file, folder_path,
+          created_at, updated_at, content_revision, word_count, character_count
+        ) VALUES (?, ?, 'T', '', 'note', 'manual', '{}', '{}', 0, '', ?, ?, 1, 0, 0)`,
+        [id, "v1", "t", "t"],
+      );
+    }
+
+    const executeSpy = vi.spyOn(sql, "execute");
+    const vectorA = new Float32Array(EMBEDDING_DIMS);
+    vectorA[0] = 1;
+    const vectorB = new Float32Array(EMBEDDING_DIMS);
+    vectorB[0] = 2;
+    await putItemEmbeddingsBatch(sql, [
+      {
+        itemId: "a.md",
+        modelId: EMBEDDING_MODEL_ID,
+        contentRevision: 1,
+        inputFingerprint: "fp-a",
+        vector: vectorA,
+        updatedAt: "t1",
+      },
+      {
+        itemId: "b.md",
+        modelId: EMBEDDING_MODEL_ID,
+        contentRevision: 1,
+        inputFingerprint: "fp-b",
+        vector: vectorB,
+        updatedAt: "t1",
+      },
+    ]);
+    const upsertCalls = executeSpy.mock.calls.filter(([query]) =>
+      String(query).includes("INSERT INTO item_embeddings"),
+    );
+    expect(upsertCalls).toHaveLength(1);
+
+    vectorA[0] = 3;
+    await putItemEmbeddingsBatch(sql, [
+      {
+        itemId: "a.md",
+        modelId: EMBEDDING_MODEL_ID,
+        contentRevision: 2,
+        inputFingerprint: "fp-a2",
+        vector: vectorA,
+        updatedAt: "t2",
+      },
+    ]);
+    const updated = await getItemEmbedding(sql, "a.md");
+    expect(updated!.contentRevision).toBe(2);
+    expect(updated!.inputFingerprint).toBe("fp-a2");
+    expect(updated!.vector[0]).toBeCloseTo(3);
+
+    const byIds = await getItemEmbeddingsByIds(sql, ["a.md", "b.md", "c.md"]);
+    expect([...byIds.keys()].sort()).toEqual(["a.md", "b.md"]);
+
+    executeSpy.mockClear();
+    await deleteItemEmbeddingsBatch(sql, ["a.md", "b.md"]);
+    const deleteCalls = executeSpy.mock.calls.filter(([query]) =>
+      String(query).includes("DELETE FROM item_embeddings"),
+    );
+    expect(deleteCalls).toHaveLength(1);
+    expect(await getItemEmbedding(sql, "a.md")).toBeNull();
+    expect(await getItemEmbedding(sql, "b.md")).toBeNull();
   });
 });

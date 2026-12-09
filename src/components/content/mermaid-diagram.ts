@@ -78,7 +78,16 @@ export function fixMermaidEdgeLabelsInDom(root: ParentNode): void {
     (group): group is SVGGElement => group instanceof SVGGElement,
   );
 
-  for (const fo of root.querySelectorAll("g.edgeLabel foreignObject")) {
+  const foreignObjects = [
+    ...root.querySelectorAll("g.edgeLabel foreignObject"),
+  ];
+  const sized: Array<{
+    fo: Element;
+    div: HTMLElement;
+  }> = [];
+
+  // Write styles first (no layout reads).
+  for (const fo of foreignObjects) {
     const div = fo.querySelector("div");
     if (!(div instanceof HTMLElement)) {
       continue;
@@ -89,15 +98,23 @@ export function fixMermaidEdgeLabelsInDom(root: ParentNode): void {
     div.style.padding = `${padY}px ${padX}px`;
     div.style.boxSizing = "content-box";
     fo.setAttribute("overflow", "visible");
+    sized.push({ fo, div });
+  }
 
-    const textWidth = div.scrollWidth;
-    const textHeight = div.scrollHeight;
+  // One read pass for scroll metrics.
+  const metrics = sized.map(({ div }) => ({
+    textWidth: div.scrollWidth,
+    textHeight: div.scrollHeight,
+  }));
+
+  // One write pass for foreignObject size.
+  for (let i = 0; i < sized.length; i += 1) {
+    const { textWidth, textHeight } = metrics[i]!;
     if (textWidth <= 0 || textHeight <= 0) {
       continue;
     }
-
-    fo.setAttribute("width", String(Math.ceil(textWidth)));
-    fo.setAttribute("height", String(Math.ceil(textHeight)));
+    sized[i]!.fo.setAttribute("width", String(Math.ceil(textWidth)));
+    sized[i]!.fo.setAttribute("height", String(Math.ceil(textHeight)));
   }
 
   if (labels.length === 0 || nodes.length === 0) {
@@ -114,25 +131,46 @@ export function fixMermaidEdgeLabelsInDom(root: ParentNode): void {
   const scaleY = ctm ? Math.hypot(ctm.c, ctm.d) : 1;
   const minGap = MERMAID_EDGE_LABEL_NODE_GAP;
 
-  for (const label of labels) {
-    for (let pass = 0; pass < labels.length; pass += 1) {
-      const labelRect = label.getBoundingClientRect();
-      let nudged = false;
+  // Measure once before any transform writes.
+  const nodeRects = nodes.map((node) => node.getBoundingClientRect());
+  const labelRects = labels.map((label) => {
+    const rect = label.getBoundingClientRect();
+    return {
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+    };
+  });
 
-      for (const node of nodes) {
-        const nudge = edgeLabelNodeRepulsion(labelRect, node.getBoundingClientRect(), minGap);
+  for (let labelIndex = 0; labelIndex < labels.length; labelIndex += 1) {
+    const label = labels[labelIndex]!;
+    const working = { ...labelRects[labelIndex]! };
+    let totalDx = 0;
+    let totalDy = 0;
+
+    for (let pass = 0; pass < labels.length; pass += 1) {
+      let nudged = false;
+      for (const nodeRect of nodeRects) {
+        const nudge = edgeLabelNodeRepulsion(working, nodeRect, minGap);
         if (nudge.dx === 0 && nudge.dy === 0) {
           continue;
         }
-        nudgeEdgeLabelGroup(label, nudge.dx / scaleX, nudge.dy / scaleY);
+        totalDx += nudge.dx;
+        totalDy += nudge.dy;
+        working.left += nudge.dx;
+        working.right += nudge.dx;
+        working.top += nudge.dy;
+        working.bottom += nudge.dy;
         nudged = true;
         break;
       }
-
       if (!nudged) {
         break;
       }
     }
+
+    nudgeEdgeLabelGroup(label, totalDx / scaleX, totalDy / scaleY);
   }
 }
 

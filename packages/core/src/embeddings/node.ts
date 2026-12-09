@@ -12,9 +12,11 @@ export type {
 } from "./item-embeddings.js";
 export {
   deleteItemEmbedding,
+  deleteItemEmbeddingsBatch,
   getItemEmbedding,
   listItemEmbeddingsForModel,
   putItemEmbedding,
+  putItemEmbeddingsBatch,
   rewriteItemEmbeddingId,
 } from "./embedding-store.js";
 export {
