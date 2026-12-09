@@ -4,12 +4,14 @@ import {
   isInboxFolderName,
 } from "@collector/shared";
 import type { ItemEmbeddingRefreshInput } from "../adapters/types.js";
+import { sqlInPlaceholders } from "../index/sql-index-helpers.js";
 import { nowIso } from "../util/ids.js";
 import { buildEmbedText } from "./build-embed-text.js";
 import { cosineSimilarity, rankByCosine } from "./cosine.js";
 import {
   deleteItemEmbedding,
   getItemEmbedding,
+  getItemEmbeddingsByIds,
   listItemEmbeddingsForModelInFolders,
   putItemEmbedding,
 } from "./embedding-store.js";
@@ -35,15 +37,25 @@ type SqlEmbeddingDb = SqlExecutor & SqlReader;
 
 export type ItemEmbeddingSource = ItemEmbeddingRefreshInput;
 
-async function itemFolderPath(
+async function itemFolderPathsById(
   db: SqlReader,
-  itemId: string,
-): Promise<string | null> {
-  const rows = await db.select<{ folder_path: string }>(
-    `SELECT folder_path FROM items WHERE id = ?`,
-    [itemId],
+  itemIds: readonly string[],
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  for (const itemId of itemIds) {
+    out.set(itemId, null);
+  }
+  if (itemIds.length === 0) {
+    return out;
+  }
+  const rows = await db.select<{ id: string; folder_path: string }>(
+    `SELECT id, folder_path FROM items WHERE id IN (${sqlInPlaceholders(itemIds.length)})`,
+    [...itemIds],
   );
-  return rows[0]?.folder_path ?? null;
+  for (const row of rows) {
+    out.set(row.id, row.folder_path);
+  }
+  return out;
 }
 
 async function rebuildCentroidsForItemFolder(
@@ -74,62 +86,135 @@ export async function recomputeItemEmbedding(
   engine: EmbeddingEngine,
   source: ItemEmbeddingSource,
 ): Promise<boolean> {
-  const folderPath = await itemFolderPath(db, source.itemId);
-  const built = buildEmbedText({
-    title: source.title,
-    description: source.description,
-    tagNames: source.tagNames,
-    body: source.body ?? undefined,
-  });
+  const results = await recomputeItemEmbeddingsBatch(db, engine, [source]);
+  return results.get(source.itemId) ?? false;
+}
 
-  if (built === null) {
-    const stored = await getItemEmbedding(db, source.itemId);
-    await deleteItemEmbedding(db, source.itemId);
-    if (stored !== null) {
-      await rebuildCentroidsForItemFolder(db, folderPath, [
-        stored.modelId,
-        engine.modelId,
-      ]);
+type PreparedEncode = {
+  source: ItemEmbeddingSource;
+  folderPath: string | null;
+  inputFingerprint: string;
+  text: string;
+  previousModelId: string | null;
+};
+
+/**
+ * Batch encode + write vectors; rebuild each touched folder centroid once.
+ * Empty / no-signal sources clear their row the same way as single recompute.
+ */
+export async function recomputeItemEmbeddingsBatch(
+  db: SqlEmbeddingDb,
+  engine: EmbeddingEngine,
+  sources: readonly ItemEmbeddingSource[],
+): Promise<Map<string, boolean>> {
+  const present = new Map<string, boolean>();
+  if (sources.length === 0) {
+    return present;
+  }
+
+  const toEncode: PreparedEncode[] = [];
+  const centroidFolders = new Map<string, Set<string>>();
+  const itemIds = sources.map((source) => source.itemId);
+  const folderById = await itemFolderPathsById(db, itemIds);
+  const storedById = await getItemEmbeddingsByIds(db, itemIds);
+
+  const noteCentroid = (folderPath: string | null, modelIds: Iterable<string>) => {
+    if (folderPath === null) {
+      return;
     }
-    return false;
-  }
+    let set = centroidFolders.get(folderPath);
+    if (!set) {
+      set = new Set();
+      centroidFolders.set(folderPath, set);
+    }
+    for (const modelId of modelIds) {
+      set.add(modelId);
+    }
+  };
 
-  const inputFingerprint = fingerprintEmbedText(built.text);
-  const stored = await getItemEmbedding(db, source.itemId);
-  if (
-    !needsRecompute(stored, {
-      modelId: engine.modelId,
-      contentRevision: source.contentRevision,
+  for (const source of sources) {
+    const folderPath = folderById.get(source.itemId) ?? null;
+    const built = buildEmbedText({
+      title: source.title,
+      description: source.description,
+      tagNames: source.tagNames,
+      body: source.body ?? undefined,
+    });
+
+    if (built === null) {
+      const stored = storedById.get(source.itemId);
+      await deleteItemEmbedding(db, source.itemId);
+      if (stored !== undefined) {
+        noteCentroid(folderPath, [stored.modelId, engine.modelId]);
+      }
+      present.set(source.itemId, false);
+      continue;
+    }
+
+    const inputFingerprint = fingerprintEmbedText(built.text);
+    const stored = storedById.get(source.itemId) ?? null;
+    if (
+      !needsRecompute(stored, {
+        modelId: engine.modelId,
+        contentRevision: source.contentRevision,
+        inputFingerprint,
+      })
+    ) {
+      present.set(source.itemId, true);
+      continue;
+    }
+
+    toEncode.push({
+      source,
+      folderPath,
       inputFingerprint,
-    })
-  ) {
-    return true;
+      text: built.text,
+      previousModelId: stored?.modelId ?? null,
+    });
   }
 
-  const [vector] = await engine.encode([built.text]);
-  if (!vector) {
-    throw new Error(`embedding engine returned no vector for ${source.itemId}`);
-  }
-  if (vector.length !== engine.dims) {
-    throw new Error(
-      `embedding dims mismatch for ${source.itemId}: got ${vector.length}, expected ${engine.dims}`,
-    );
+  if (toEncode.length > 0) {
+    const vectors = await engine.encode(toEncode.map((row) => row.text));
+    if (vectors.length !== toEncode.length) {
+      throw new Error(
+        `embedding engine returned ${vectors.length} vectors for ${toEncode.length} texts`,
+      );
+    }
+    const updatedAt = nowIso();
+    for (let i = 0; i < toEncode.length; i += 1) {
+      const row = toEncode[i]!;
+      const vector = vectors[i];
+      if (!vector) {
+        throw new Error(
+          `embedding engine returned no vector for ${row.source.itemId}`,
+        );
+      }
+      if (vector.length !== engine.dims) {
+        throw new Error(
+          `embedding dims mismatch for ${row.source.itemId}: got ${vector.length}, expected ${engine.dims}`,
+        );
+      }
+      await putItemEmbedding(db, {
+        itemId: row.source.itemId,
+        modelId: engine.modelId,
+        contentRevision: row.source.contentRevision,
+        inputFingerprint: row.inputFingerprint,
+        vector,
+        updatedAt,
+      });
+      const modelIds = [engine.modelId];
+      if (row.previousModelId !== null) {
+        modelIds.push(row.previousModelId);
+      }
+      noteCentroid(row.folderPath, modelIds);
+      present.set(row.source.itemId, true);
+    }
   }
 
-  await putItemEmbedding(db, {
-    itemId: source.itemId,
-    modelId: engine.modelId,
-    contentRevision: source.contentRevision,
-    inputFingerprint,
-    vector,
-    updatedAt: nowIso(),
-  });
-  const modelIds = [engine.modelId];
-  if (stored !== null) {
-    modelIds.push(stored.modelId);
+  for (const [folderPath, modelIds] of centroidFolders) {
+    await rebuildCentroidsForItemFolder(db, folderPath, modelIds);
   }
-  await rebuildCentroidsForItemFolder(db, folderPath, modelIds);
-  return true;
+  return present;
 }
 
 /**

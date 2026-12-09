@@ -59,6 +59,11 @@ export function createHostSessionCtx(
       status: "idle",
       pending: 0,
       running: 0,
+      embeddings: {
+        status: "idle",
+        ready: 0,
+        total: 0,
+      },
     },
     settingsCache: null,
   };

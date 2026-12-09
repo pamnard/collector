@@ -20,6 +20,7 @@ import { createJobRegistry } from "../jobs/job-registry.js";
 import {
   createEmbeddingReconcileScheduler,
   DEFAULT_EMBEDDING_RECONCILE_BATCH_SIZE,
+  DEFAULT_EMBEDDING_RECONCILE_CATCHUP_DELAY_MS,
   DEFAULT_EMBEDDING_RECONCILE_INTERVAL_MS,
   DEFAULT_EMBEDDING_RECONCILE_SCAN_LIMIT,
 } from "./embedding-reconcile-scheduler.js";
@@ -95,6 +96,7 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
 
   it("documents default interval and batch caps", () => {
     expect(DEFAULT_EMBEDDING_RECONCILE_INTERVAL_MS).toBe(180_000);
+    expect(DEFAULT_EMBEDDING_RECONCILE_CATCHUP_DELAY_MS).toBe(5_000);
     expect(DEFAULT_EMBEDDING_RECONCILE_BATCH_SIZE).toBe(50);
     expect(DEFAULT_EMBEDDING_RECONCILE_SCAN_LIMIT).toBe(200);
   });
@@ -136,13 +138,15 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     expect(logTick).toHaveBeenCalledWith(log);
 
     const stats = await queue.stats();
-    expect(stats.pending).toBe(2);
+    // One batched refreshEmbeddings job for the whole tick.
+    expect(stats.pending).toBe(1);
     expect(stats.byType.refreshEmbeddings).toMatchObject({
-      pending: 2,
+      pending: 1,
       running: 0,
       succeeded: 0,
       failed: 0,
     });
+    expect(scheduler.isCatchUpActive()).toBe(false);
     scheduler.dispose();
   });
 
@@ -253,6 +257,56 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     expect(await noVault.runTick()).toBeNull();
     expect((await queue.stats()).pending).toBe(0);
     noVault.dispose();
+  });
+
+  it("wake schedules 5s catch-up while tick is still in flight", async () => {
+    vi.useFakeTimers();
+    const sql = await openIndex();
+    for (let i = 0; i < 3; i += 1) {
+      await insertItem({
+        id: `n${i}.md`,
+        title: `Note ${i}`,
+        description: "body",
+      });
+    }
+    const queue = await openQueue();
+    const logs: Array<{ enqueued: number; deferred: number }> = [];
+    const setTimeoutFn = vi.fn(
+      (fn: () => void, ms?: number) =>
+        setTimeout(fn, ms) as ReturnType<typeof setTimeout>,
+    );
+
+    const scheduler = createEmbeddingReconcileScheduler({
+      isHealthy: () => true,
+      resolveActiveVaultId: () => "v1",
+      getDb: () => sql,
+      getModelId: () => EMBEDDING_MODEL_ID,
+      enqueueRefresh: enqueueRefresh(queue),
+      batchSize: 1,
+      scanLimit: 10,
+      catchUpDelayMs: 5_000,
+      intervalMs: 60_000,
+      setTimeoutFn,
+      logTick: (log) => {
+        logs.push({ enqueued: log.enqueued, deferred: log.deferred });
+      },
+    });
+    scheduler.start();
+    await vi.waitFor(() => {
+      expect(logs.length).toBe(1);
+    });
+    expect(logs[0]).toMatchObject({ enqueued: 1, deferred: 2 });
+    expect(setTimeoutFn).toHaveBeenCalledWith(
+      expect.any(Function),
+      5_000,
+    );
+    expect(scheduler.isCatchUpActive()).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() => {
+      expect(logs.length).toBe(2);
+    });
+    scheduler.dispose();
   });
 
   it("start wakes immediately and arms interval; dispose clears it", async () => {

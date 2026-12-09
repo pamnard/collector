@@ -56,6 +56,7 @@ function createNoopVaultIndex(): VaultIndexAdapter {
     removeUserEdge: noop,
     listUserEdges: async () => [],
     listTextBacklinkSources: async () => [],
+    listItemBacklinkSourcesFromEdges: async () => [],
   };
 }
 

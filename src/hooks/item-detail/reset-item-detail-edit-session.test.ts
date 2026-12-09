@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Dispatch, SetStateAction } from "react";
 import type { ItemFile } from "@collector/shared";
 import type { ItemDetailMode } from "../../components/layout/item-chrome";
+import type { ItemFormValues } from "../../types/item";
 import {
   applyItemDetailIdentityChange,
   resetItemDetailEditSession,
@@ -9,6 +10,9 @@ import {
 
 type EditSessionOutcome = {
   item: ItemFile | null;
+  content: string | null;
+  formValues: ItemFormValues | null;
+  itemTagNames: string[];
   mode: ItemDetailMode;
   sourceText: string | null;
   sourceBaseline: string | null;
@@ -16,23 +20,49 @@ type EditSessionOutcome = {
 
 function captureEditSession(initial: {
   item: ItemFile | null;
+  content?: string | null;
+  formValues?: ItemFormValues | null;
+  itemTagNames?: string[];
   mode: ItemDetailMode;
   sourceText: string | null;
   sourceBaseline: string | null;
 }): {
   outcome: EditSessionOutcome;
   setItem: Dispatch<SetStateAction<ItemFile | null>>;
+  setContent: Dispatch<SetStateAction<string | null>>;
+  setFormValues: Dispatch<SetStateAction<ItemFormValues | null>>;
+  setItemTagNames: Dispatch<SetStateAction<string[]>>;
   setMode: Dispatch<SetStateAction<ItemDetailMode>>;
   setSourceText: Dispatch<SetStateAction<string | null>>;
   setSourceBaseline: Dispatch<SetStateAction<string | null>>;
 } {
-  const outcome: EditSessionOutcome = { ...initial };
+  const outcome: EditSessionOutcome = {
+    item: initial.item,
+    content: initial.content ?? null,
+    formValues: initial.formValues ?? null,
+    itemTagNames: initial.itemTagNames ?? [],
+    mode: initial.mode,
+    sourceText: initial.sourceText,
+    sourceBaseline: initial.sourceBaseline,
+  };
 
   return {
     outcome,
     setItem: (value) => {
       outcome.item =
         typeof value === "function" ? value(outcome.item) : value;
+    },
+    setContent: (value) => {
+      outcome.content =
+        typeof value === "function" ? value(outcome.content) : value;
+    },
+    setFormValues: (value) => {
+      outcome.formValues =
+        typeof value === "function" ? value(outcome.formValues) : value;
+    },
+    setItemTagNames: (value) => {
+      outcome.itemTagNames =
+        typeof value === "function" ? value(outcome.itemTagNames) : value;
     },
     setMode: (value) => {
       outcome.mode =
@@ -68,30 +98,43 @@ describe("resetItemDetailEditSession", () => {
       setSourceBaseline,
     });
 
-    expect(outcome).toEqual({
-      item: stub,
-      mode: "view",
-      sourceText: null,
-      sourceBaseline: null,
-    });
+    expect(outcome.mode).toBe("view");
+    expect(outcome.sourceText).toBe(null);
+    expect(outcome.sourceBaseline).toBe(null);
+    expect(outcome.item).toBe(stub);
   });
 });
 
 describe("applyItemDetailIdentityChange", () => {
-  it("when id changes: item cleared, mode view, source buffers null", () => {
+  it("when id changes: item/form/tags cleared, mode view, source buffers null", () => {
     const stub = { id: "old/note.md" } as ItemFile;
-    const { outcome, setItem, setMode, setSourceText, setSourceBaseline } =
-      captureEditSession({
-        item: stub,
-        mode: "form",
-        sourceText: "unsaved draft",
-        sourceBaseline: "previous baseline",
-      });
+    const formStub = { title: "Old", tags: ["kept"] } as ItemFormValues;
+    const {
+      outcome,
+      setItem,
+      setContent,
+      setFormValues,
+      setItemTagNames,
+      setMode,
+      setSourceText,
+      setSourceBaseline,
+    } = captureEditSession({
+      item: stub,
+      content: "body",
+      formValues: formStub,
+      itemTagNames: ["kept"],
+      mode: "form",
+      sourceText: "unsaved draft",
+      sourceBaseline: "previous baseline",
+    });
 
     const changed = applyItemDetailIdentityChange({
       previousId: "old/note.md",
       nextId: "new/note.md",
       setItem,
+      setContent,
+      setFormValues,
+      setItemTagNames,
       setMode,
       setSourceText,
       setSourceBaseline,
@@ -100,6 +143,9 @@ describe("applyItemDetailIdentityChange", () => {
     expect(changed).toBe(true);
     expect(outcome).toEqual({
       item: null,
+      content: null,
+      formValues: null,
+      itemTagNames: [],
       mode: "view",
       sourceText: null,
       sourceBaseline: null,
@@ -108,18 +154,33 @@ describe("applyItemDetailIdentityChange", () => {
 
   it("when id is unchanged: edit session state stays put", () => {
     const stub = { id: "same/note.md" } as ItemFile;
-    const { outcome, setItem, setMode, setSourceText, setSourceBaseline } =
-      captureEditSession({
-        item: stub,
-        mode: "source",
-        sourceText: "kept draft",
-        sourceBaseline: "kept baseline",
-      });
+    const formStub = { title: "Same", tags: ["a"] } as ItemFormValues;
+    const {
+      outcome,
+      setItem,
+      setContent,
+      setFormValues,
+      setItemTagNames,
+      setMode,
+      setSourceText,
+      setSourceBaseline,
+    } = captureEditSession({
+      item: stub,
+      content: "body",
+      formValues: formStub,
+      itemTagNames: ["a"],
+      mode: "source",
+      sourceText: "kept draft",
+      sourceBaseline: "kept baseline",
+    });
 
     const changed = applyItemDetailIdentityChange({
       previousId: "same/note.md",
       nextId: "same/note.md",
       setItem,
+      setContent,
+      setFormValues,
+      setItemTagNames,
       setMode,
       setSourceText,
       setSourceBaseline,
@@ -128,6 +189,9 @@ describe("applyItemDetailIdentityChange", () => {
     expect(changed).toBe(false);
     expect(outcome).toEqual({
       item: stub,
+      content: "body",
+      formValues: formStub,
+      itemTagNames: ["a"],
       mode: "source",
       sourceText: "kept draft",
       sourceBaseline: "kept baseline",
@@ -135,18 +199,32 @@ describe("applyItemDetailIdentityChange", () => {
   });
 
   it("on first load: item cleared and edit session reset to view", () => {
-    const { outcome, setItem, setMode, setSourceText, setSourceBaseline } =
-      captureEditSession({
-        item: { id: "stale" } as ItemFile,
-        mode: "form",
-        sourceText: "leftover",
-        sourceBaseline: "leftover baseline",
-      });
+    const {
+      outcome,
+      setItem,
+      setContent,
+      setFormValues,
+      setItemTagNames,
+      setMode,
+      setSourceText,
+      setSourceBaseline,
+    } = captureEditSession({
+      item: { id: "stale" } as ItemFile,
+      content: "stale",
+      formValues: { title: "stale", tags: ["x"] } as ItemFormValues,
+      itemTagNames: ["x"],
+      mode: "form",
+      sourceText: "leftover",
+      sourceBaseline: "leftover baseline",
+    });
 
     const changed = applyItemDetailIdentityChange({
       previousId: undefined,
       nextId: "first/note.md",
       setItem,
+      setContent,
+      setFormValues,
+      setItemTagNames,
       setMode,
       setSourceText,
       setSourceBaseline,
@@ -155,6 +233,9 @@ describe("applyItemDetailIdentityChange", () => {
     expect(changed).toBe(true);
     expect(outcome).toEqual({
       item: null,
+      content: null,
+      formValues: null,
+      itemTagNames: [],
       mode: "view",
       sourceText: null,
       sourceBaseline: null,

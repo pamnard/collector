@@ -48,7 +48,6 @@ function sameTagIdSet(left: string[], right: string[]): boolean {
   const ids = new Set(left);
   return right.every((id) => ids.has(id));
 }
-import { getBacklinksForTarget } from "./backlinks-reverse-cache.js";
 import type { ItemsSearchServiceDeps } from "./items-search.js";
 import type { VaultPresentationChangedPayload } from "./vault-presentation-changed.js";
 
@@ -152,17 +151,7 @@ export function createItemsCrud(
   const listItemBacklinks = async (
     itemId: string,
   ): Promise<BacklinkSource[]> => {
-    const { vault } = await deps.resolveActiveVault();
-    const index = deps.getIndex();
-    const generation = await index.vaultItemsContentGeneration(vault.id);
-    return getBacklinksForTarget({
-      vaultId: vault.id,
-      targetItemId: itemId,
-      generation,
-      loadCatalog: () => index.listItemIdTitles(vault.id),
-      loadBodies: () => index.listItemFtsBodies(vault.id),
-      bodyFromContent: (content) => parseDocumentMarkdown(content).body,
-    });
+    return deps.getIndex().listItemBacklinkSourcesFromEdges(itemId);
   };
 
   const getItemSource = async (itemId: string): Promise<string> => {

@@ -40,6 +40,10 @@ describe("NodeSqliteExecutor (worker-backed)", () => {
       "SELECT id, name FROM t ORDER BY id",
     );
     expect(rows).toEqual([{ id: 1, name: "alpha" }]);
+    const journal = await sql.select<{ journal_mode: string }>(
+      "PRAGMA journal_mode",
+    );
+    expect(journal[0]?.journal_mode?.toLowerCase()).toBe("wal");
     await sql.close();
   });
 

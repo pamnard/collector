@@ -7,13 +7,18 @@ export {
   needsRecompute,
 } from "./invalidation.js";
 export {
+  DEFAULT_ON_DEMAND_FOLDER_NEIGHBOR_LIMIT,
   buildEmbeddingReconcileCandidateSql,
+  countVaultEmbeddingCoverage,
   planEmbeddingReconcileTick,
+  planOnDemandFolderEmbeddingInputs,
 } from "./embedding-reconcile.js";
 export type {
   EmbeddingReconcileTickOptions,
   EmbeddingReconcileTickResult,
   EmbeddingReconcileTickStats,
+  OnDemandFolderEmbeddingOptions,
+  VaultEmbeddingCoverage,
 } from "./embedding-reconcile.js";
 export type {
   EmbeddingEngine,

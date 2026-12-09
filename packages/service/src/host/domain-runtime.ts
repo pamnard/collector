@@ -6,6 +6,7 @@
  */
 
 import {
+  countVaultEmbeddingCoverage,
   createAsyncQueue,
   SqlVaultIndexStore,
   migrateLegacyUnifiedProfileLayout,
@@ -255,6 +256,8 @@ export function createServiceDomainRuntime(
   const itemEmbeddings = createItemEmbeddingsService({
     getDb: requireSqlSession,
     cacheDir: join(dataDir, "transformers-cache"),
+    resolveActiveVaultId: () =>
+      vaultsHolder.current?.getActiveVaultEntry()?.meta.id ?? null,
   });
 
   async function enqueueEmbeddingRefresh(
@@ -325,15 +328,9 @@ export function createServiceDomainRuntime(
   }
 
   // Periodic catch-up for missing/stale item embeddings (#742).
-  // Defaults: interval 3 min, batchSize 50, scanLimit 200 — see scheduler module.
-  const embeddingReconcile = createEmbeddingReconcileScheduler({
-    isHealthy: () => indexBoot.isHealthy() && !runtimeClosed,
-    resolveActiveVaultId: () =>
-      vaultsHolder.current?.getActiveVaultEntry()?.meta.id ?? null,
-    getDb: requireSqlSession,
-    getModelId: () => itemEmbeddings.engine.modelId,
-    enqueueRefresh: enqueueEmbeddingRefresh,
-  });
+  // Defaults: interval 3 min / catch-up 5s, batchSize 50, scanLimit 200.
+  // Created after derivedCatchUpRefresher below — see assignment near refresher.
+  let embeddingReconcile!: ReturnType<typeof createEmbeddingReconcileScheduler>;
 
   async function ensureInitialized(): Promise<void> {
     await indexBoot.ensureHealthy();
@@ -614,6 +611,24 @@ export function createServiceDomainRuntime(
     },
     getActiveVaultId: () =>
       vaultsHolder.current?.getActiveVaultEntry()?.meta.id ?? null,
+    isEmbeddingReconcileActive: () => embeddingReconcile.isCatchUpActive(),
+    loadEmbeddingCoverage: async (vaultId) =>
+      countVaultEmbeddingCoverage(
+        requireSqlSession(),
+        vaultId,
+        itemEmbeddings.engine.modelId,
+      ),
+  });
+  embeddingReconcile = createEmbeddingReconcileScheduler({
+    isHealthy: () => indexBoot.isHealthy() && !runtimeClosed,
+    resolveActiveVaultId: () =>
+      vaultsHolder.current?.getActiveVaultEntry()?.meta.id ?? null,
+    getDb: requireSqlSession,
+    getModelId: () => itemEmbeddings.engine.modelId,
+    enqueueRefresh: enqueueEmbeddingRefresh,
+    onActivity: () => {
+      void derivedCatchUpRefresher.refresh();
+    },
   });
 
   return {

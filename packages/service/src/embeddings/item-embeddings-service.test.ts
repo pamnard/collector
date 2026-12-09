@@ -1,9 +1,12 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SqlVaultIndexStore } from "@collector/core";
-import { FakeEmbeddingEngine } from "@collector/core/node";
+import {
+  FakeEmbeddingEngine,
+  getItemEmbedding,
+} from "@collector/core/node";
 import { runMigrations } from "@collector/db";
 import { BetterSqliteMigrator } from "../../../db/src/testing/better-sqlite.js";
 import { createItemEmbeddingsService } from "./item-embeddings-service.js";
@@ -82,5 +85,45 @@ describe("createItemEmbeddingsService", () => {
     // Index store still works alongside embeddings table.
     const index = new SqlVaultIndexStore(db);
     expect(await index.listVaultItemIds("v1")).toHaveLength(3);
+  });
+
+  it("findSimilarItems encodes open item sync and folder neighbors in background", async () => {
+    dataDir = await mkdtemp(join(tmpdir(), "collector-emb-ondemand-"));
+    db = BetterSqliteMigrator.open(join(dataDir, "index.db"));
+    await runMigrations(db);
+    await db.execute(
+      `INSERT INTO vaults (id, path, name, description, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, '', 1, ?, ?)`,
+      ["v1", dataDir, "V", "t", "t"],
+    );
+    for (const [id, title] of [
+      ["a.md", "Garden roses"],
+      ["b.md", "Garden tulips"],
+    ] as const) {
+      await db.execute(
+        `INSERT INTO items (
+          id, vault_id, title, description, content_type, source_type,
+          metadata_json, properties_json, has_content_file, folder_path,
+          created_at, updated_at, content_revision, word_count, character_count
+        ) VALUES (?, 'v1', ?, 'plants', 'note', 'manual', '{}', '{}', 0, 'garden', 't', 't', 1, 0, 0)`,
+        [id, title],
+      );
+    }
+
+    const service = createItemEmbeddingsService({
+      getDb: () => db!,
+      cacheDir: join(dataDir, "transformers-cache"),
+      engine: new FakeEmbeddingEngine(),
+      resolveActiveVaultId: () => "v1",
+    });
+
+    await service.findSimilarItems("a.md", 1);
+    expect(await getItemEmbedding(db!, "a.md")).not.toBeNull();
+
+    await vi.waitFor(async () => {
+      expect(await getItemEmbedding(db!, "b.md")).not.toBeNull();
+    });
+    const hits = await service.findSimilarItems("a.md", 1);
+    expect(hits).toEqual([{ id: "b.md", score: expect.any(Number) }]);
   });
 });

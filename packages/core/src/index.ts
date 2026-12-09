@@ -188,7 +188,10 @@ export type {
   IndexBannerStatus,
 } from "./util/indexing-banner.js";
 
-export { formatDerivedCatchUpBannerLabel } from "./util/derived-catch-up-banner.js";
+export {
+  formatDerivedCatchUpBannerLabel,
+  formatEmbeddingCatchUpBannerLabel,
+} from "./util/derived-catch-up-banner.js";
 
 export { syncVaultIndexFromFilesystem } from "./vault/index-sync.js";
 export type { VaultIndexSyncReport } from "./vault/index-sync.js";
@@ -348,10 +351,13 @@ export type {
   ItemEmbeddingsPort,
 } from "./adapters/types.js";
 export {
+  DEFAULT_ON_DEMAND_FOLDER_NEIGHBOR_LIMIT,
   EMBEDDING_DIMS,
   EMBEDDING_MODEL_ID,
   buildEmbeddingReconcileCandidateSql,
+  countVaultEmbeddingCoverage,
   planEmbeddingReconcileTick,
+  planOnDemandFolderEmbeddingInputs,
 } from "./embeddings/index.js";
 export type {
   EmbeddingEngine,
@@ -359,7 +365,9 @@ export type {
   EmbeddingReconcileTickResult,
   EmbeddingReconcileTickStats,
   FolderMoveSuggestion,
+  OnDemandFolderEmbeddingOptions,
   SimilarItemHit,
+  VaultEmbeddingCoverage,
 } from "./embeddings/index.js";
 export { extractTextLinks } from "./links/extract-text-links.js";
 export type {
@@ -414,6 +422,7 @@ export type {
 
 export {
   addUserEdge,
+  listItemBacklinkSourcesFromEdges,
   listTextBacklinkSources,
   listWantedLinkTargetSources,
   listUserEdges,

@@ -44,6 +44,12 @@ port.on("message", (msg) => {
           throw new Error("SQLite worker database is already open");
         }
         db = new Database(msg.path);
+        // File DBs: WAL cuts sync stalls under concurrent host reads/writes.
+        if (msg.path !== ":memory:") {
+          db.pragma("journal_mode = WAL");
+          db.pragma("synchronous = NORMAL");
+          db.pragma("busy_timeout = 5000");
+        }
         db.pragma("foreign_keys = ON");
         port.postMessage({ id: msg.id, ok: true });
         break;

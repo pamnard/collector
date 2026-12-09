@@ -14,6 +14,7 @@ export {
   listItemEmbeddingsForModel,
   putItemEmbedding,
   recomputeItemEmbedding,
+  recomputeItemEmbeddingsBatch,
   suggestItemFolderMoves,
 } from "./embeddings/node.js";
 export type {
@@ -24,6 +25,15 @@ export type {
   SimilarItemHit,
   SuggestItemFolderMovesOptions,
 } from "./embeddings/node.js";
+export {
+  DEFAULT_ON_DEMAND_FOLDER_NEIGHBOR_LIMIT,
+  countVaultEmbeddingCoverage,
+  planOnDemandFolderEmbeddingInputs,
+} from "./embeddings/index.js";
+export type {
+  OnDemandFolderEmbeddingOptions,
+  VaultEmbeddingCoverage,
+} from "./embeddings/index.js";
 
 export { normalizeMarkdown } from "./markdown/normalize-markdown.js";
 export type { NormalizeMarkdownResult } from "./markdown/normalize-markdown.js";

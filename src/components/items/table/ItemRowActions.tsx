@@ -52,7 +52,6 @@ export function ItemRowActions({
     ITEM_IMPORT_ERROR_ID,
   ]);
   const { vaultRevision, pruneItem } = useShell();
-  const folders = useFolderTree(vaultRevision);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRenaming, setIsRenaming] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
@@ -60,6 +59,7 @@ export function ItemRowActions({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  const folders = useFolderTree(vaultRevision, { enabled: moveOpen });
   const {
     importOpen,
     setImportOpen,

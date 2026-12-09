@@ -96,12 +96,10 @@ export interface ItemsIndexPort {
   listItemIdTitles(
     vaultId: string,
   ): Promise<Array<{ id: string; title: string }>>;
-  /** Full markdown bodies from FTS for text-link inversion (#410). */
+  /** Full markdown bodies from FTS for rebuildVaultTextEdges (#410). */
   listItemFtsBodies(
     vaultId: string,
   ): Promise<Array<{ id: string; title: string; content: string }>>;
-  /** MAX(content_revision) for backlink reverse-map invalidation (#410). */
-  vaultItemsContentGeneration(vaultId: string): Promise<number>;
   rebuildVaultTextEdges(vaultId: string): Promise<void>;
   addUserEdge(vaultId: string, itemA: string, itemB: string): Promise<void>;
   removeUserEdge(vaultId: string, itemA: string, itemB: string): Promise<void>;
@@ -110,6 +108,9 @@ export interface ItemsIndexPort {
     itemId: string,
   ): Promise<Array<{ id: string; title: string }>>;
   listTextBacklinkSources(
+    targetItemId: string,
+  ): Promise<Array<{ id: string; title: string }>>;
+  listItemBacklinkSourcesFromEdges(
     targetItemId: string,
   ): Promise<Array<{ id: string; title: string }>>;
   queryWantedLinkTargets(

@@ -1,6 +1,7 @@
 import type { ItemContentUpsert, ItemIdRewriteMapping } from "../../adapters/types.js";
 import {
   addUserEdge as addUserEdgeImpl,
+  listItemBacklinkSourcesFromEdges as listItemBacklinkSourcesFromEdgesImpl,
   listTextBacklinkSources as listTextBacklinkSourcesImpl,
   listWantedLinkTargetSources as listWantedLinkTargetSourcesImpl,
   listUserEdges as listUserEdgesImpl,
@@ -54,6 +55,11 @@ export const edgesSelectStubs = {
     _targetItemId: string,
   ): Promise<Array<{ id: string; title: string }>> {
     return requireSqlSelect("listTextBacklinkSources");
+  },
+  listItemBacklinkSourcesFromEdges(
+    _targetItemId: string,
+  ): Promise<Array<{ id: string; title: string }>> {
+    return requireSqlSelect("listItemBacklinkSourcesFromEdges");
   },
   queryWantedLinkTargets(
     _vaultId: string,
@@ -147,6 +153,10 @@ export function createEdgesStorePort(
 
     listTextBacklinkSources(targetItemId: string) {
       return listTextBacklinkSourcesImpl(selector, targetItemId);
+    },
+
+    listItemBacklinkSourcesFromEdges(targetItemId: string) {
+      return listItemBacklinkSourcesFromEdgesImpl(selector, targetItemId);
     },
 
     queryWantedLinkTargets(

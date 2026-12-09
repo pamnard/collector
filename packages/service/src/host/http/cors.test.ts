@@ -37,6 +37,7 @@ describe("corsHeadersForRequest", () => {
       "http://tauri.localhost",
     );
     expect(headers["access-control-allow-methods"]).toContain("POST");
+    expect(headers["access-control-max-age"]).toBe("86400");
   });
 
   it("returns empty headers for foreign Origin", () => {

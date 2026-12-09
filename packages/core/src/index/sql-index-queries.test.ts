@@ -8,6 +8,9 @@ import { seedTagFromDocumentWritePath } from "../testing/seed-tag.js";
 import { createId } from "../util/ids.js";
 import { upsertItem } from "../vault/item-operations.js";
 import {
+  LIST_TAGS_WITH_COUNTS_SQL,
+} from "./sql-index-queries.js";
+import {
   createSqlIndexTestSuite,
   noteItemFields,
 } from "./sql-index-test-harness.js";
@@ -368,5 +371,23 @@ describe("getAdjacentItems", () => {
       created_at: t2,
     });
     expect(nested).toEqual({ prev: null, next: null });
+  });
+});
+
+describe("listTagsWithCounts query plan", () => {
+  const suite = createSqlIndexTestSuite();
+  suite.registerCleanup();
+
+  it("aggregates from item_tags before joining tags (no tags×items Cartesian)", async () => {
+    const { db, vault } = await suite.openVaultIndex("collector-tags-plan-");
+    const vaultId = vault.meta.id;
+    const planRows = await db.select<{ detail: string }>(
+      `EXPLAIN QUERY PLAN ${LIST_TAGS_WITH_COUNTS_SQL}`,
+      [vaultId, vaultId],
+    );
+    const planText = planRows.map((row) => row.detail).join("\n");
+    // Cartesian plan probes item_tags by (item_id, tag_id) after scanning vault items.
+    expect(planText).not.toMatch(/item_id=\? AND tag_id=\?/i);
+    expect(planText).toMatch(/CO-ROUTINE c|item_tags|sqlite_autoindex_item_tags/i);
   });
 });

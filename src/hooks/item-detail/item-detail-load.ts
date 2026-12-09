@@ -26,12 +26,27 @@ export async function reloadItemDetail(options: {
   setContent: Dispatch<SetStateAction<string | null>>;
   setItemTagNames: Dispatch<SetStateAction<string[]>>;
   setFormValues: Dispatch<SetStateAction<ItemFormValues | null>>;
+  /** When true after an await, skip further state writes (route change / abort). */
+  isStale?: () => boolean;
 }): Promise<ReloadItemResult> {
   const { item: loadedItem, content: loadedContent } =
     await getCollectorService().items.getItemById(options.itemId);
-  const tagNames = await resolveTagNames(loadedItem);
+  if (options.isStale?.()) {
+    return { item: loadedItem, content: loadedContent };
+  }
+
+  // Paint body first; keep prior tags so isFormDirty is not false-positive empty.
   options.setItem(loadedItem);
   options.setContent(loadedContent);
+  options.setFormValues((prev) =>
+    toFormValues(loadedItem, loadedContent, prev?.tags ?? []),
+  );
+
+  const tagNames = await resolveTagNames(loadedItem);
+  if (options.isStale?.()) {
+    return { item: loadedItem, content: loadedContent };
+  }
+
   options.setItemTagNames(tagNames);
   options.setFormValues(toFormValues(loadedItem, loadedContent, tagNames));
   return { item: loadedItem, content: loadedContent };

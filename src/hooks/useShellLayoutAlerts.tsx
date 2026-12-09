@@ -6,6 +6,7 @@ import type {
 } from "@collector/api";
 import {
   formatDerivedCatchUpBannerLabel,
+  formatEmbeddingCatchUpBannerLabel,
   formatIndexingBannerLabel,
 } from "@collector/core";
 import { useAlerts } from "../components/alerts/AlertBusProvider";
@@ -55,6 +56,10 @@ export function useShellLayoutAlerts({
   const indexingLabel = formatIndexingBannerLabel(indexSync);
   const isDerivedCatchUpRunning = derivedCatchUp.status === "running";
   const derivedCatchUpLabel = formatDerivedCatchUpBannerLabel(derivedCatchUp);
+  const embeddingCatchUp = derivedCatchUp.embeddings;
+  const isEmbeddingCatchUpRunning = embeddingCatchUp.status === "running";
+  const embeddingCatchUpLabel =
+    formatEmbeddingCatchUpBannerLabel(embeddingCatchUp);
 
   const handleStartupUpdateFound = useCallback((version: string) => {
     setStartupUpdateVersion(version);
@@ -97,6 +102,18 @@ export function useShellLayoutAlerts({
       alerts.dismiss(SHELL_LAYOUT_ALERT_IDS.derivedCatchUp);
     }
   }, [alerts, derivedCatchUpLabel, isDerivedCatchUpRunning]);
+
+  useEffect(() => {
+    if (derivedCatchUpAlertDecision(isEmbeddingCatchUpRunning) === "upsert") {
+      alerts.upsert(SHELL_LAYOUT_ALERT_IDS.embeddingCatchUp, {
+        tone: "warning",
+        dismissible: false,
+        message: <IndexingStatusMessage label={embeddingCatchUpLabel} />,
+      });
+    } else {
+      alerts.dismiss(SHELL_LAYOUT_ALERT_IDS.embeddingCatchUp);
+    }
+  }, [alerts, embeddingCatchUpLabel, isEmbeddingCatchUpRunning]);
 
   useEffect(() => {
     if (

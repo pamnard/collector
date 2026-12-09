@@ -59,6 +59,15 @@ export async function ensureIndexSchemaIndexes(db: SqlMigrator): Promise<void> {
   await db.execute(
     "CREATE INDEX IF NOT EXISTS idx_items_vault_id ON items(vault_id, id)",
   );
+  await db.execute(
+    "CREATE INDEX IF NOT EXISTS idx_item_tags_tag_id ON item_tags(tag_id)",
+  );
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_item_edges_text_raw_target
+     ON item_edges(vault_id, raw_target, resolve_status)
+     WHERE source = 'text'
+       AND resolve_status IN ('unresolved', 'ambiguous')`,
+  );
 }
 
 export async function runMigrations(db: SqlMigrator): Promise<number[]> {

@@ -22,12 +22,14 @@ export const REQUIRED_INDEX_NAMES = [
   "idx_items_sort_order",
   "idx_items_folder_path",
   "idx_items_vault_id",
+  "idx_item_tags_tag_id",
   "idx_item_embeddings_model",
   "idx_folder_centroids_model",
   "idx_item_edges_to_text",
   "idx_item_edges_from_text",
   "idx_item_edges_text_dedup",
   "idx_item_edges_user_pair",
+  "idx_item_edges_text_raw_target",
 ] as const;
 
 export const ITEM_EMBEDDINGS_COLUMNS = [

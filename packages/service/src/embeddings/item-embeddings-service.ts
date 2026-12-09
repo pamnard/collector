@@ -7,9 +7,12 @@ import type {
   SimilarItemHit,
 } from "@collector/core";
 import {
+  DEFAULT_ON_DEMAND_FOLDER_NEIGHBOR_LIMIT,
   FakeEmbeddingEngine,
   findSimilarItemIds,
-  recomputeItemEmbedding,
+  getItemEmbedding,
+  planOnDemandFolderEmbeddingInputs,
+  recomputeItemEmbeddingsBatch,
   suggestItemFolderMoves,
 } from "@collector/core/node";
 import { TransformersEmbeddingEngine } from "./transformers-engine.js";
@@ -48,11 +51,59 @@ export function createItemEmbeddingsService(deps: {
   /** Writable cache for Transformers.js weights (ignored when `engine` is injected). */
   cacheDir: string;
   engine?: EmbeddingEngine;
+  resolveActiveVaultId?: () => string | null;
 }): ItemEmbeddingsService {
   const engine = resolveEmbeddingEngine({
     cacheDir: deps.cacheDir,
     override: deps.engine,
   });
+
+  /** Serialize on-demand encodes per vault (open item before neighbors). */
+  const onDemandByVault = new Map<string, Promise<void>>();
+
+  function resolveVaultId(): string | null {
+    const vaultId = deps.resolveActiveVaultId?.() ?? null;
+    if (vaultId === null || !vaultId.trim()) {
+      return null;
+    }
+    return vaultId;
+  }
+
+  function enqueueOnDemand(
+    vaultId: string,
+    itemId: string,
+    neighborLimit: number,
+  ): Promise<void> {
+    const previous = onDemandByVault.get(vaultId) ?? Promise.resolve();
+    const chained = previous
+      .catch((error: unknown) => {
+        console.error("[collector] prior on-demand embedding encode failed", {
+          vaultId,
+          itemId,
+          neighborLimit,
+          error,
+        });
+      })
+      .then(async () => {
+        const inputs = await planOnDemandFolderEmbeddingInputs(deps.getDb(), {
+          vaultId,
+          modelId: engine.modelId,
+          itemId,
+          neighborLimit,
+        });
+        if (inputs.length === 0) {
+          return;
+        }
+        await recomputeItemEmbeddingsBatch(deps.getDb(), engine, inputs);
+      })
+      .finally(() => {
+        if (onDemandByVault.get(vaultId) === chained) {
+          onDemandByVault.delete(vaultId);
+        }
+      });
+    onDemandByVault.set(vaultId, chained);
+    return chained;
+  }
 
   return {
     engine,
@@ -60,16 +111,32 @@ export function createItemEmbeddingsService(deps: {
       if (inputs.length === 0) {
         return;
       }
-      const db = deps.getDb();
-      for (const input of inputs) {
-        await recomputeItemEmbedding(db, engine, input);
-      }
+      await recomputeItemEmbeddingsBatch(deps.getDb(), engine, inputs);
     },
     async findSimilarItems(
       itemId: string,
       limit: number,
     ): Promise<SimilarItemHit[]> {
-      return findSimilarItemIds(deps.getDb(), engine, itemId, limit);
+      const db = deps.getDb();
+      const vaultId = resolveVaultId();
+      const stored = await getItemEmbedding(db, itemId);
+      const queryReady =
+        stored !== null && stored.modelId === engine.modelId;
+
+      if (vaultId !== null) {
+        if (!queryReady) {
+          // Sync: only the open card so related can return among ready neighbors.
+          await enqueueOnDemand(vaultId, itemId, 0);
+        }
+        // Neighbors warm in the background (catch-up / next open also fills).
+        void enqueueOnDemand(
+          vaultId,
+          itemId,
+          DEFAULT_ON_DEMAND_FOLDER_NEIGHBOR_LIMIT,
+        );
+      }
+
+      return findSimilarItemIds(db, engine, itemId, limit);
     },
     async suggestItemFolderMoves(
       itemId: string,

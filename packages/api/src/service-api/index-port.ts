@@ -9,12 +9,21 @@ export interface VaultIndexSyncStatus {
   ftsReady: boolean;
 }
 
+/** Background embedding / related-items catch-up progress. */
+export interface EmbeddingCatchUpStatus {
+  status: "idle" | "running";
+  ready: number;
+  total: number;
+}
+
 /** Post-save derived index catch-up via `itemDerivedRefresh` jobs (#767). */
 export interface DerivedCatchUpStatus {
   vaultId: string | null;
   status: "idle" | "running";
   pending: number;
   running: number;
+  /** Related-items vector catch-up (same subscribe channel). */
+  embeddings: EmbeddingCatchUpStatus;
 }
 
 /**

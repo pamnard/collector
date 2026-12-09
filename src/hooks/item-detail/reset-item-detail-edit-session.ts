@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { ItemFile } from "@collector/shared";
 import type { ItemDetailMode } from "../../components/layout/item-chrome";
+import type { ItemFormValues } from "../../types/item";
 
 /** Drop form/source session so a new item identity never inherits edit mode. */
 export function resetItemDetailEditSession(options: {
@@ -14,13 +15,16 @@ export function resetItemDetailEditSession(options: {
 }
 
 /**
- * On item id change: clear item stub + edit session.
+ * On item id change: clear item stub + edit session + form/tags.
  * Same id (e.g. vaultRevision refresh): no-op for edit session.
  */
 export function applyItemDetailIdentityChange(options: {
   previousId: string | undefined;
   nextId: string;
   setItem: Dispatch<SetStateAction<ItemFile | null>>;
+  setContent: Dispatch<SetStateAction<string | null>>;
+  setFormValues: Dispatch<SetStateAction<ItemFormValues | null>>;
+  setItemTagNames: Dispatch<SetStateAction<string[]>>;
   setMode: Dispatch<SetStateAction<ItemDetailMode>>;
   setSourceText: Dispatch<SetStateAction<string | null>>;
   setSourceBaseline: Dispatch<SetStateAction<string | null>>;
@@ -29,6 +33,9 @@ export function applyItemDetailIdentityChange(options: {
     return false;
   }
   options.setItem(null);
+  options.setContent(null);
+  options.setFormValues(null);
+  options.setItemTagNames([]);
   resetItemDetailEditSession({
     setMode: options.setMode,
     setSourceText: options.setSourceText,

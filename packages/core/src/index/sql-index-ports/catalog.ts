@@ -10,7 +10,7 @@ export function createCatalogStorePort(selector: SqlIndexStoreDb) {
       return rows.map((row) => ({ id: row.id, title: row.title }));
     },
 
-    /** Full on-disk markdown from FTS for text-link inversion (#410). */
+    /** Full on-disk markdown from FTS for rebuildVaultTextEdges (#410). */
     async listItemFtsBodies(
       vaultId: string,
     ): Promise<Array<{ id: string; title: string; content: string }>> {
@@ -31,15 +31,6 @@ export function createCatalogStorePort(selector: SqlIndexStoreDb) {
         title: row.title,
         content: row.content,
       }));
-    },
-
-    /** Generation stamp for in-memory backlink reverse map (#410). */
-    async vaultItemsContentGeneration(vaultId: string): Promise<number> {
-      const rows = await selector.select<{ generation: number | null }>(
-        `SELECT MAX(content_revision) AS generation FROM items WHERE vault_id = ?`,
-        [vaultId],
-      );
-      return rows[0]?.generation ?? 0;
     },
   };
 }
