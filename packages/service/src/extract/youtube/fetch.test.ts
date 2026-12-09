@@ -370,9 +370,17 @@ describe("resolveFfprobeBesideFfmpeg", () => {
   });
 
   it("returns sibling ffprobe when it exists next to a full-path ffmpeg", () => {
-    expect(resolveFfprobeBesideFfmpeg("/usr/bin/ffmpeg")).toBe(
-      "/usr/bin/ffprobe",
-    );
+    const dir = join("/tmp", `collector-ffprobe-sib-${Date.now()}`);
+    mkdirSync(dir, { recursive: true });
+    const ffmpegPath = join(dir, "ffmpeg");
+    const ffprobePath = join(dir, "ffprobe");
+    writeFileSync(ffmpegPath, "");
+    writeFileSync(ffprobePath, "");
+    try {
+      expect(resolveFfprobeBesideFfmpeg(ffmpegPath)).toBe(ffprobePath);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -387,7 +395,7 @@ describe("probeVideoHasAudio (ffmpeg fixture)", () => {
 
   it("detects audio vs silent streams via bundled ffmpeg", async () => {
     const ffmpeg = resolveFfmpegBinary();
-    if (ffmpeg === null) {
+    if (!ffmpeg || !ffmpeg.includes("/")) {
       throw new Error("bundled ffmpeg missing; run ensure-host-ffmpeg.mjs");
     }
     const dir = join("/tmp", `collector-audio-probe-${Date.now()}`);
