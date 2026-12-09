@@ -11,15 +11,24 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# Pin: must match downloaded binary + headers tarballs below.
-NODE_VERSION="${COLLECTOR_BUNDLED_NODE_VERSION:-22.22.3}"
-BETTER_SQLITE3_VERSION="${COLLECTOR_BETTER_SQLITE3_VERSION:-11.10.0}"
-SHARP_VERSION="${COLLECTOR_SHARP_VERSION:-0.34.2}"
-NAPI_RS_KEYRING_VERSION="${COLLECTOR_NAPI_RS_KEYRING_VERSION:-1.3.0}"
+# Pins: scripts/host-toolchain-pins.json (single source of truth).
+PINS_JSON="$ROOT/scripts/host-toolchain-pins.json"
+if [[ ! -f "$PINS_JSON" ]]; then
+  echo "FAIL: missing host toolchain pins at $PINS_JSON" >&2
+  exit 1
+fi
+# Path segments as separate args so leaf keys may contain dots (e.g. linux-x64.tar.xz).
+read_pin() {
+  node -e 'const p=require(process.argv[1]); const segs=process.argv.slice(2); let v=p; for (const k of segs) v=v?.[k]; if (v==null || v==="") { process.stderr.write("missing pin "+segs.join(".")+"\n"); process.exit(1);} process.stdout.write(String(v));' "$PINS_JSON" "$@"
+}
+NODE_VERSION="${COLLECTOR_BUNDLED_NODE_VERSION:-$(read_pin node version)}"
+BETTER_SQLITE3_VERSION="${COLLECTOR_BETTER_SQLITE3_VERSION:-$(read_pin betterSqlite3 version)}"
+SHARP_VERSION="${COLLECTOR_SHARP_VERSION:-$(read_pin sharp version)}"
+NAPI_RS_KEYRING_VERSION="${COLLECTOR_NAPI_RS_KEYRING_VERSION:-$(read_pin napiRsKeyring version)}"
 # Static ffmpeg for video cover.webp extract (#267). Override to pin / skip fetch.
-FFMPEG_STATIC_VERSION="${COLLECTOR_FFMPEG_STATIC_VERSION:-5.3.0}"
+FFMPEG_STATIC_VERSION="${COLLECTOR_FFMPEG_STATIC_VERSION:-$(read_pin ffmpegStatic version)}"
 # Standalone yt-dlp for YouTube extract (#317). Override to pin.
-YT_DLP_VERSION="${COLLECTOR_YT_DLP_VERSION:-2026.08.19}"
+YT_DLP_VERSION="${COLLECTOR_YT_DLP_VERSION:-$(read_pin ytDlp version)}"
 
 HOST_OUT="${COLLECTOR_HOST_OUT:-$ROOT/src-tauri/resources/collector-service-host}"
 CACHE_ROOT="${COLLECTOR_NODE_CACHE:-$ROOT/.cache/collector-node/node-v${NODE_VERSION}}"
@@ -94,6 +103,21 @@ download() {
 echo "==> ensure bundled Node v${NODE_VERSION} (${PLATFORM_ARCH})"
 download "${NODE_DIST_BASE}/${NODE_ARCHIVE}" "$NODE_CACHE_DIR/${NODE_ARCHIVE}"
 download "${NODE_DIST_BASE}/${HEADERS_ARCHIVE}" "$HEADERS_DIR/${HEADERS_ARCHIVE}"
+assert_sha256() {
+  local file="$1"
+  local expected="$2"
+  local actual
+  actual="$(sha256sum "$file" | awk '{print $1}')"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "FAIL: sha256 mismatch for $file" >&2
+    echo "  got:      $actual" >&2
+    echo "  expected: $expected" >&2
+    exit 1
+  fi
+}
+NODE_ARCHIVE_SHA_KEY="${PLATFORM_ARCH}.${ARCHIVE_EXT}"
+assert_sha256 "$NODE_CACHE_DIR/${NODE_ARCHIVE}" "$(read_pin node sha256 "${NODE_ARCHIVE_SHA_KEY}")"
+assert_sha256 "$HEADERS_DIR/${HEADERS_ARCHIVE}" "$(read_pin node sha256 headers.tar.gz)"
 
 if [[ ! -x "$NODE_EXTRACT/bin/${NODE_BIN_NAME}" && ! -f "$NODE_EXTRACT/${NODE_BIN_NAME}" ]]; then
   rm -rf "$NODE_EXTRACT"
@@ -166,6 +190,7 @@ fi
 
 rm -rf "$HOST_OUT"
 mkdir -p "$HOST_OUT/node_modules"
+: > "$HOST_OUT/.gitkeep"
 
 # Native .node addons and onnxruntime stay outside the CJS bundle (loaded at runtime).
 # Banner polyfills import.meta.url for packages that still read it at runtime (#441).
@@ -370,95 +395,26 @@ if [[ -d "$ONNX_NAPI" ]]; then
   find "$ONNX_NAPI/$ONNX_KEEP" -maxdepth 1 -type f \( -name '*cuda*' -o -name '*tensorrt*' \) -delete 2>/dev/null || true
 fi
 
-echo "==> fetch ffmpeg-static@${FFMPEG_STATIC_VERSION} → $HOST_OUT/bin (#267)"
-FFMPEG_FETCH_DIR="$CACHE_ROOT/ffmpeg-static-${PLATFORM_ARCH}-v${FFMPEG_STATIC_VERSION}"
+echo "==> publish ffmpeg-static@${FFMPEG_STATIC_VERSION} + yt-dlp@${YT_DLP_VERSION} → $HOST_OUT/bin (#267 / #317)"
 FFMPEG_BIN_NAME="ffmpeg"
+YT_DLP_BIN_NAME="yt-dlp"
 if [[ "$IS_WIN" -eq 1 ]]; then
   FFMPEG_BIN_NAME="ffmpeg.exe"
+  YT_DLP_BIN_NAME="yt-dlp.exe"
 fi
-mkdir -p "$FFMPEG_FETCH_DIR"
-if [[ ! -f "$FFMPEG_FETCH_DIR/${FFMPEG_BIN_NAME}" ]]; then
-  cat >"$FFMPEG_FETCH_DIR/package.json" <<EOF
-{
-  "name": "collector-ffmpeg-static-fetch",
-  "private": true,
-  "dependencies": {
-    "ffmpeg-static": "${FFMPEG_STATIC_VERSION}"
-  }
-}
-EOF
-  (
-    cd "$FFMPEG_FETCH_DIR"
-    export npm_config_arch="$NPM_ARCH"
-    export npm_config_platform="$NPM_PLATFORM"
-    # ffmpeg-static postinstall downloads the platform binary.
-    npm install --ignore-scripts=false
-  )
-  FETCHED="$(
-    cd "$FFMPEG_FETCH_DIR"
-    node -e "process.stdout.write(require('ffmpeg-static'))"
-  )"
-  if [[ -z "$FETCHED" || ! -f "$FETCHED" ]]; then
-    echo "FAIL: ffmpeg-static did not resolve a binary at $FFMPEG_FETCH_DIR" >&2
-    exit 1
-  fi
-  cp -f "$FETCHED" "$FFMPEG_FETCH_DIR/${FFMPEG_BIN_NAME}"
-  chmod +x "$FFMPEG_FETCH_DIR/${FFMPEG_BIN_NAME}" 2>/dev/null || true
-fi
+COLLECTOR_FFMPEG_STATIC_VERSION="$FFMPEG_STATIC_VERSION" \
+  node "$ROOT/packages/service/scripts/ensure-host-ffmpeg.mjs"
+COLLECTOR_YT_DLP_VERSION="$YT_DLP_VERSION" \
+  node "$ROOT/packages/service/scripts/ensure-host-ytdlp.mjs"
+SERVICE_HOST_BIN="$ROOT/packages/service/dist/host/bin"
 mkdir -p "$HOST_OUT/bin"
-cp -f "$FFMPEG_FETCH_DIR/${FFMPEG_BIN_NAME}" "$HOST_OUT/bin/${FFMPEG_BIN_NAME}"
-chmod +x "$HOST_OUT/bin/${FFMPEG_BIN_NAME}" 2>/dev/null || true
+cp -f "$SERVICE_HOST_BIN/${FFMPEG_BIN_NAME}" "$HOST_OUT/bin/${FFMPEG_BIN_NAME}"
+cp -f "$SERVICE_HOST_BIN/${YT_DLP_BIN_NAME}" "$HOST_OUT/bin/${YT_DLP_BIN_NAME}"
+chmod +x "$HOST_OUT/bin/${FFMPEG_BIN_NAME}" "$HOST_OUT/bin/${YT_DLP_BIN_NAME}" 2>/dev/null || true
 if [[ ! -f "$HOST_OUT/bin/${FFMPEG_BIN_NAME}" ]]; then
   echo "FAIL: missing bundled ffmpeg at $HOST_OUT/bin/${FFMPEG_BIN_NAME}" >&2
   exit 1
 fi
-
-echo "==> fetch yt-dlp@${YT_DLP_VERSION} → $HOST_OUT/bin (#317)"
-# Shared cache with packages/service/scripts/ensure-host-ytdlp.mjs
-YT_DLP_FETCH_DIR="$ROOT/.cache/collector-node/yt-dlp-${PLATFORM_ARCH}-v${YT_DLP_VERSION}"
-YT_DLP_BIN_NAME="yt-dlp"
-YT_DLP_ASSET=""
-YT_DLP_SHA256=""
-case "$PLATFORM_ARCH" in
-  linux-x64)
-    YT_DLP_ASSET="yt-dlp_linux"
-    YT_DLP_SHA256="58162f9bfdc27458ea47bfcb311cf47028f17d8154a8bf7d689861d46399230a"
-    ;;
-  linux-arm64)
-    YT_DLP_ASSET="yt-dlp_linux_aarch64"
-    YT_DLP_SHA256="b16e4dab368a816cd05d477d698a605a6ae87ccee1c8ffd38fa21d7254141fcc"
-    ;;
-  darwin-*)
-    YT_DLP_ASSET="yt-dlp_macos"
-    YT_DLP_SHA256="0f192b7ec147ab6288885d6351d9ab67367640029b4377576ef46dd79cf7b202"
-    ;;
-  win-*)
-    YT_DLP_BIN_NAME="yt-dlp.exe"
-    YT_DLP_ASSET="yt-dlp.exe"
-    YT_DLP_SHA256="66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a"
-    ;;
-  *)
-    echo "FAIL: no yt-dlp asset mapping for $PLATFORM_ARCH" >&2
-    exit 1
-    ;;
-esac
-mkdir -p "$YT_DLP_FETCH_DIR"
-YT_DLP_CACHE_BIN="$YT_DLP_FETCH_DIR/${YT_DLP_BIN_NAME}"
-if [[ ! -f "$YT_DLP_CACHE_BIN" ]]; then
-  YT_DLP_URL="https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/${YT_DLP_ASSET}"
-  download "$YT_DLP_URL" "$YT_DLP_CACHE_BIN"
-  chmod +x "$YT_DLP_CACHE_BIN" 2>/dev/null || true
-fi
-ACTUAL_SHA="$(sha256sum "$YT_DLP_CACHE_BIN" | awk '{print $1}')"
-if [[ "$ACTUAL_SHA" != "$YT_DLP_SHA256" ]]; then
-  echo "FAIL: yt-dlp sha256 mismatch for $YT_DLP_CACHE_BIN" >&2
-  echo "  got:      $ACTUAL_SHA" >&2
-  echo "  expected: $YT_DLP_SHA256" >&2
-  exit 1
-fi
-mkdir -p "$HOST_OUT/bin"
-cp -f "$YT_DLP_CACHE_BIN" "$HOST_OUT/bin/${YT_DLP_BIN_NAME}"
-chmod +x "$HOST_OUT/bin/${YT_DLP_BIN_NAME}" 2>/dev/null || true
 if [[ ! -f "$HOST_OUT/bin/${YT_DLP_BIN_NAME}" ]]; then
   echo "FAIL: missing bundled yt-dlp at $HOST_OUT/bin/${YT_DLP_BIN_NAME}" >&2
   exit 1
@@ -503,6 +459,31 @@ if [[ ! -f "$HOST_CHROME" ]]; then
 fi
 echo "    chromium: $HOST_CHROME"
 
+echo "==> ship print assets (Golos Text, KaTeX, Mermaid) for htmlToPdf (#304)"
+for pkg in "@fontsource/golos-text" "katex" "mermaid"; do
+  SRC=""
+  for candidate in \
+    "$ROOT/packages/service/node_modules/$pkg" \
+    "$ROOT/node_modules/$pkg"; do
+    if [[ -d "$candidate" ]]; then
+      SRC="$candidate"
+      break
+    fi
+  done
+  if [[ -z "$SRC" ]]; then
+    echo "FAIL: print asset package missing: $pkg" >&2
+    exit 1
+  fi
+  DEST="$HOST_OUT/node_modules/$pkg"
+  mkdir -p "$(dirname "$DEST")"
+  rm -rf "$DEST"
+  cp -a "$SRC" "$DEST"
+done
+if [[ ! -f "$HOST_OUT/node_modules/mermaid/dist/mermaid.min.js" ]]; then
+  echo "FAIL: missing mermaid.min.js under packaged host" >&2
+  exit 1
+fi
+
 echo "==> ABI probe: open :memory: DB + sharp with bundled Node"
 (
   cd "$HOST_OUT"
@@ -510,6 +491,8 @@ echo "==> ABI probe: open :memory: DB + sharp with bundled Node"
   "./${NODE_BIN_NAME}" -e "require('sharp'); console.log('sharp ok')"
   "./${NODE_BIN_NAME}" -e "require('@napi-rs/keyring'); console.log('keyring ok')"
   "./${NODE_BIN_NAME}" -e "require('playwright'); console.log('playwright ok')"
+  "./${NODE_BIN_NAME}" -e "require('onnxruntime-node'); console.log('onnxruntime-node ok')"
+  "./${NODE_BIN_NAME}" -e "require('@fontsource/golos-text/package.json'); require('katex/package.json'); require('mermaid/package.json'); console.log('print assets ok')"
   "./bin/${FFMPEG_BIN_NAME}" -version | head -1
   "./bin/${YT_DLP_BIN_NAME}" --version | head -1
 )
@@ -733,6 +716,18 @@ if [[ ! -d "$HOST_OUT/node_modules/onnxruntime-node" ]]; then
 fi
 if [[ ! -d "$HOST_OUT/node_modules/playwright" || ! -d "$HOST_OUT/node_modules/playwright-core" ]]; then
   echo "FAIL: missing playwright / playwright-core under $HOST_OUT (#304)" >&2
+  exit 1
+fi
+if [[ ! -d "$HOST_OUT/node_modules/@fontsource/golos-text" ]]; then
+  echo "FAIL: missing @fontsource/golos-text under $HOST_OUT/node_modules" >&2
+  exit 1
+fi
+if [[ ! -d "$HOST_OUT/node_modules/katex" ]]; then
+  echo "FAIL: missing katex under $HOST_OUT/node_modules" >&2
+  exit 1
+fi
+if [[ ! -f "$HOST_OUT/node_modules/mermaid/dist/mermaid.min.js" ]]; then
+  echo "FAIL: missing mermaid.min.js under $HOST_OUT/node_modules" >&2
   exit 1
 fi
 if [[ ! -f "$HOST_OUT/node-sql-worker.mjs" ]]; then

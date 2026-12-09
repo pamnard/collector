@@ -2,7 +2,7 @@
  * Creates a legacy broken index DB (migration v1 recorded, items missing columns).
  */
 import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { BetterSqliteMigrator } from "../packages/db/dist/testing/better-sqlite.js";
 
 export async function writeLegacyBrokenIndexDb(dbPath) {
@@ -41,16 +41,4 @@ export async function writeLegacyBrokenIndexDb(dbPath) {
     PRIMARY KEY (item_id, tag_id)
   )`);
   db.close();
-}
-
-export function legacyConfigIndexPath(home) {
-  return join(home, ".config/com.collector.app/collector.db");
-}
-
-export function canonicalIndexPath(home) {
-  return legacyConfigIndexPath(home);
-}
-
-export function wrongDataDirIndexPath(home) {
-  return join(home, ".local/share/com.collector.app/collector/collector.db");
 }

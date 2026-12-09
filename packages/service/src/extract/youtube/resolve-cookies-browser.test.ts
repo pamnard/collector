@@ -1,11 +1,12 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  preferredProfileFromLocalState,
-  resolveYoutubeCookiesBrowser,
-} from "./resolve-cookies-browser.js";
+import { resolveYoutubeCookiesBrowser } from "./resolve-cookies-browser.js";
 
 describe("resolveYoutubeCookiesBrowser (#317)", () => {
   const previous = process.env.COLLECTOR_YT_COOKIES_BROWSER;
+  const dirs: string[] = [];
 
   afterEach(() => {
     if (previous === undefined) {
@@ -13,34 +14,30 @@ describe("resolveYoutubeCookiesBrowser (#317)", () => {
     } else {
       process.env.COLLECTOR_YT_COOKIES_BROWSER = previous;
     }
+    for (const dir of dirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("honors COLLECTOR_YT_COOKIES_BROWSER override", () => {
     process.env.COLLECTOR_YT_COOKIES_BROWSER = "firefox:default";
     expect(resolveYoutubeCookiesBrowser()).toBe("firefox:default");
   });
-});
 
-describe("preferredProfileFromLocalState (#317)", () => {
-  it("prefers last_active_profiles over last_used", () => {
-    expect(
-      preferredProfileFromLocalState({
-        profile: {
-          last_used: "Profile 1",
-          last_active_profiles: ["Profile 3", "Profile 1"],
-        },
-      }),
-    ).toBe("Profile 3");
-  });
+  it("falls back to Default with Cookies when Local State is missing or stale", () => {
+    delete process.env.COLLECTOR_YT_COOKIES_BROWSER;
+    const userDataDir = mkdtempSync(join(tmpdir(), "collector-yt-cookies-"));
+    dirs.push(userDataDir);
+    writeFileSync(
+      join(userDataDir, "Local State"),
+      JSON.stringify({ profile: { last_active_profiles: ["Profile 9"] } }),
+    );
+    mkdirSync(join(userDataDir, "Profile 9"), { recursive: true });
+    mkdirSync(join(userDataDir, "Default"), { recursive: true });
+    writeFileSync(join(userDataDir, "Default", "Cookies"), "");
 
-  it("falls back to last_used when last_active is empty", () => {
     expect(
-      preferredProfileFromLocalState({
-        profile: {
-          last_used: "Default",
-          last_active_profiles: [],
-        },
-      }),
-    ).toBe("Default");
+      resolveYoutubeCookiesBrowser([{ browser: "chrome", userDataDir }]),
+    ).toBe("chrome:Default");
   });
 });

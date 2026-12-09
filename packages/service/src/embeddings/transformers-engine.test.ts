@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { EMBEDDING_MODEL_REVISION } from "@collector/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TransformersEmbeddingEngine } from "./transformers-engine.js";
 
@@ -49,7 +50,7 @@ describe("TransformersEmbeddingEngine", () => {
     expect(pipeline).toHaveBeenCalledWith(
       "feature-extraction",
       engine.modelId,
-      { cache_dir: cacheDir },
+      { cache_dir: cacheDir, revision: EMBEDDING_MODEL_REVISION },
     );
   });
 

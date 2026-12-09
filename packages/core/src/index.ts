@@ -354,6 +354,7 @@ export {
   DEFAULT_ON_DEMAND_FOLDER_NEIGHBOR_LIMIT,
   EMBEDDING_DIMS,
   EMBEDDING_MODEL_ID,
+  EMBEDDING_MODEL_REVISION,
   buildEmbeddingReconcileCandidateSql,
   countVaultEmbeddingCoverage,
   planEmbeddingReconcileTick,

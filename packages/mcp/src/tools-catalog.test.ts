@@ -241,12 +241,21 @@ describe("COLLECTOR_MCP_TOOL_DEFS table ↔ MCP server registration", () => {
     expect(cover!.description).toMatch(/not required for a default cover/i);
   });
 
-  it("documents extract tools as site-specific (Instagram), not ordinary link import", () => {
+  it("documents extract tools as site-specific, not ordinary link import", () => {
+    const registeredExtractors = [
+      "Instagram",
+      "Pinterest",
+      "YouTube",
+      "Twitter",
+      "Reddit",
+    ];
     const discover = COLLECTOR_MCP_TOOLS.find(
       (tool) => tool.name === "collector_discover_extract_candidates",
     );
     expect(discover).toBeDefined();
-    expect(discover!.description).toMatch(/Instagram/i);
+    for (const name of registeredExtractors) {
+      expect(discover!.description).toMatch(new RegExp(name, "i"));
+    }
     expect(discover!.description).toMatch(/Not for ordinary web pages/i);
     expect(discover!.description).toMatch(/collector_update_item/i);
     expect(discover!.description).toMatch(/Empty list/i);
@@ -255,7 +264,9 @@ describe("COLLECTOR_MCP_TOOL_DEFS table ↔ MCP server registration", () => {
       (tool) => tool.name === "collector_extract_item_candidate",
     );
     expect(extract).toBeDefined();
-    expect(extract!.description).toMatch(/Instagram/i);
+    for (const name of registeredExtractors) {
+      expect(extract!.description).toMatch(new RegExp(name, "i"));
+    }
     expect(extract!.description).toMatch(/Not for ordinary web pages/i);
     expect(extract!.description).toMatch(
       /collector_discover_extract_candidates/i,

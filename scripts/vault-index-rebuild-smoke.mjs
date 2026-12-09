@@ -15,14 +15,13 @@ import { randomUUID } from "node:crypto";
 const fs = new NodeFileSystemAdapter();
 const vaultId = randomUUID();
 const tagId = randomUUID();
-const itemId = randomUUID();
+const itemUuid = randomUUID();
+const itemId = `Inbox/${itemUuid}.md`;
 const now = new Date().toISOString();
 
 async function writeVaultOnDisk(dataDir) {
   const vaultPath = join(dataDir, "vaults", vaultId);
-  const itemPath = join(vaultPath, "items", itemId);
-  mkdirSync(join(vaultPath, "items"), { recursive: true });
-  mkdirSync(join(itemPath, "media"), { recursive: true });
+  mkdirSync(join(vaultPath, "Inbox"), { recursive: true });
 
   writeFileSync(
     join(vaultPath, "vault.meta.json"),
@@ -55,36 +54,24 @@ async function writeVaultOnDisk(dataDir) {
 
   writeFileSync(
     join(vaultPath, "folders.json"),
-    JSON.stringify({ paths: [] }, null, 2),
+    JSON.stringify({ paths: ["Inbox"] }, null, 2),
   );
 
-  writeFileSync(
-    join(itemPath, "item.json"),
-    JSON.stringify(
-      {
-        id: itemId,
-        vault_id: vaultId,
-        title: "Smoke item",
-        description: "",
-        content_type: "note",
-        source_type: "manual",
-        metadata: {},
-        is_archived: false,
-        is_favorite: false,
-        tag_ids: [tagId],
-        collection_ids: [],
-        folder_path: "",
-        content_revision: 1,
-        schema_version: 2,
-        created_at: now,
-        updated_at: now,
-      },
-      null,
-      2,
-    ),
-  );
+  const markdown = `---
+title: Smoke item
+description: ""
+content_type: note
+source_type: manual
+tags:
+  - inbox
+content_revision: 1
+created: ${now}
+updated: ${now}
+---
 
-  writeFileSync(join(itemPath, "content.md"), "# Smoke");
+# Smoke
+`;
+  writeFileSync(join(vaultPath, itemId), markdown);
   return vaultPath;
 }
 

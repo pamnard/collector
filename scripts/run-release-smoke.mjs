@@ -22,12 +22,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { hostTokenPath } from "./lib/host-token.mjs";
+import { readHostDialFromDataDir } from "./lib/host-token.mjs";
 
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const CARGO_TARGET_DIR =
   process.env.CARGO_TARGET_DIR?.trim() || join(ROOT, "src-tauri/target");
-const SERVICE_HOST_BASE_URL_FILENAME = "collector-service.base-url";
 
 function fail(message) {
   console.error(`FAIL: ${message}`);
@@ -194,31 +193,76 @@ try {
     );
   }
 
+  const dial = readHostDialFromDataDir(dataDir);
+  if (!dial) {
+    fail(
+      `host token or base-url missing under ${dataDir} after ready.json`,
+    );
+  }
+  const { baseUrl, token } = dial;
+  console.log("==> /health with host token");
+  const healthBare = await fetch(`${baseUrl}/health`);
+  if (healthBare.status !== 401) {
+    fail(`/health without Bearer expected 401, got ${healthBare.status}`);
+  }
+  const health = await fetch(`${baseUrl}/health`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!health.ok) {
+    fail(`/health status ${health.status}`);
+  }
+  const healthBody = await health.json();
+  if (!healthBody?.healthy) {
+    fail(`/health body ${JSON.stringify(healthBody)}`);
+  }
+
+  console.log("==> create + delete note via /api/rpc");
+  const rpc = async (method, params) => {
+    const response = await fetch(`${baseUrl}/api/rpc`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ id: "smoke", method, params }),
+    });
+    if (!response.ok) {
+      fail(`RPC ${method} HTTP ${response.status}`);
+    }
+    const body = await response.json();
+    if (body.error) {
+      fail(`RPC ${method}: ${JSON.stringify(body.error)}`);
+    }
+    return body.result;
+  };
+  const created = await rpc("createItem", {
+    title: "AppImage smoke note",
+    content_type: "note",
+    content: "# smoke",
+  });
+  if (!created?.id) {
+    fail(`createItem returned no id: ${JSON.stringify(created)}`);
+  }
+  await rpc("deleteItem", { itemId: created.id });
+  console.log("==> note create/delete OK");
+
   const lockPath = join(dataDir, "collector-service.lock");
   if (!existsSync(lockPath)) {
     fail("expected collector-service.lock while app is running");
   }
 
   console.log("==> stop host via /api/shutdown, then SIGTERM app");
-  const tokenPath = hostTokenPath(dataDir);
-  const baseUrlPath = join(dataDir, SERVICE_HOST_BASE_URL_FILENAME);
-  if (existsSync(tokenPath) && existsSync(baseUrlPath)) {
-    const token = readFileSync(tokenPath, "utf8").trim();
-    const baseUrl = readFileSync(baseUrlPath, "utf8").trim();
-    try {
-      const shutdown = await fetch(`${baseUrl}/api/shutdown`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Connection: "close",
-        },
-      });
-      console.log(`==> /api/shutdown HTTP ${shutdown.status}`);
-    } catch (error) {
-      console.warn(`==> /api/shutdown failed: ${error}`);
-    }
-  } else {
-    console.warn("==> host token/base-url missing; skipping /api/shutdown");
+  try {
+    const shutdown = await fetch(`${baseUrl}/api/shutdown`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Connection: "close",
+      },
+    });
+    console.log(`==> /api/shutdown HTTP ${shutdown.status}`);
+  } catch (error) {
+    console.warn(`==> /api/shutdown failed: ${error}`);
   }
 
   const tree = child.pid ? processTreePids(child.pid) : [];

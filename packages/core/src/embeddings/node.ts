@@ -32,4 +32,8 @@ export type {
   ItemEmbeddingRow,
   SimilarItemHit,
 } from "./types.js";
-export { EMBEDDING_DIMS, EMBEDDING_MODEL_ID } from "./constants.js";
+export {
+  EMBEDDING_DIMS,
+  EMBEDDING_MODEL_ID,
+  EMBEDDING_MODEL_REVISION,
+} from "./constants.js";

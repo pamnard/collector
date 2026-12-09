@@ -2,6 +2,10 @@
 export const EMBEDDING_MODEL_ID =
   "Xenova/paraphrase-multilingual-MiniLM-L12-v2" as const;
 
+/** Pinned Hugging Face revision (scripts/host-toolchain-pins.json). */
+export const EMBEDDING_MODEL_REVISION =
+  "2c4055b12046f11709e9df2c122e59ffbdc2f900" as const;
+
 export const EMBEDDING_DIMS = 384;
 
 /** Max plain-text chars taken from body when description is missing. */

@@ -45,6 +45,26 @@ describe("bootstrapServiceModeCutover (Tauri-only)", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
+  it("uses perf-smoke host injection without Tauri", async () => {
+    vi.stubGlobal("window", {
+      __COLLECTOR_PERF_SMOKE_HOST__: {
+        baseUrl: "http://127.0.0.1:4455",
+        token: "perf-token",
+      },
+    });
+    try {
+      await bootstrapServiceModeCutover();
+      expect(invoke).not.toHaveBeenCalled();
+      expect(createHttpUiCutover).toHaveBeenCalledWith(
+        "http://127.0.0.1:4455",
+        "perf-token",
+      );
+      expect(setCollectorService).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("installs HTTP host from get_host_connection", async () => {
     isTauri.mockReturnValue(true);
     invoke.mockResolvedValue({

@@ -1,0 +1,20 @@
+name: upstream-contracts
+
+on:
+  schedule:
+    # Monday and Thursday 06:00 UTC
+    - cron: "0 6 * * 1,4"
+  workflow_dispatch:
+
+jobs:
+  live-contracts:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run test:live-contracts

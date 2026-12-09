@@ -77,6 +77,18 @@ if ! grep -q 'collector-service-host/ms-playwright' <<<"$deb_contents"; then
   echo "FAIL: .deb missing Chromium under collector-service-host/ms-playwright" >&2
   exit 1
 fi
+if ! grep -q 'collector-service-host/node_modules/@fontsource/golos-text' <<<"$deb_contents"; then
+  echo "FAIL: .deb missing @fontsource/golos-text under collector-service-host/" >&2
+  exit 1
+fi
+if ! grep -q 'collector-service-host/node_modules/katex' <<<"$deb_contents"; then
+  echo "FAIL: .deb missing katex under collector-service-host/" >&2
+  exit 1
+fi
+if ! grep -q 'collector-service-host/node_modules/mermaid/dist/mermaid.min.js' <<<"$deb_contents"; then
+  echo "FAIL: .deb missing mermaid.min.js under collector-service-host/" >&2
+  exit 1
+fi
 if ! grep -q 'collector-service-host/collector-cli.js' <<<"$deb_contents"; then
   echo "FAIL: .deb missing collector-cli.js" >&2
   exit 1

@@ -14,6 +14,7 @@ import {
   probeVideoHasAudio,
   resolveFfprobeBesideFfmpeg,
 } from "./fetch.js";
+import { resolveFfmpegBinary } from "../../host/node-cover.js";
 import { youtubeFormatForMaxHeight } from "./duration-height.js";
 
 const OK_ID = "dQw4w9WgXcQ";
@@ -36,6 +37,16 @@ describe("classifyYtdlpFailure (#317)", () => {
       stderr: 'ERROR: could not find chromium cookies database in "/tmp/x"',
     });
     expect(result.code).toBe("cookies_unavailable");
+  });
+
+  it("maps player reload wall to outdated yt-dlp diagnostics", () => {
+    const result = classifyYtdlpFailure({
+      message: "Command failed",
+      stderr:
+        "ERROR: [youtube] 2egbjAmaNeI: The page needs to be reloaded.",
+    });
+    expect(result.code).toBe("download_failed");
+    expect(result.message).toContain("outdated binary");
   });
 });
 
@@ -374,7 +385,11 @@ describe("probeVideoHasAudio (ffmpeg fixture)", () => {
     }
   });
 
-  it("detects audio vs silent streams", async () => {
+  it("detects audio vs silent streams via bundled ffmpeg", async () => {
+    const ffmpeg = resolveFfmpegBinary();
+    if (ffmpeg === null) {
+      throw new Error("bundled ffmpeg missing; run ensure-host-ffmpeg.mjs");
+    }
     const dir = join("/tmp", `collector-audio-probe-${Date.now()}`);
     mkdirSync(dir, { recursive: true });
     dirs.push(dir);
@@ -383,7 +398,7 @@ describe("probeVideoHasAudio (ffmpeg fixture)", () => {
     const { execFile } = await import("node:child_process");
     const { promisify } = await import("node:util");
     const run = promisify(execFile);
-    await run("ffmpeg", [
+    await run(ffmpeg, [
       "-hide_banner",
       "-loglevel",
       "error",
@@ -403,7 +418,7 @@ describe("probeVideoHasAudio (ffmpeg fixture)", () => {
       "-y",
       withAudio,
     ]);
-    await run("ffmpeg", [
+    await run(ffmpeg, [
       "-hide_banner",
       "-loglevel",
       "error",
@@ -418,14 +433,7 @@ describe("probeVideoHasAudio (ffmpeg fixture)", () => {
       silent,
     ]);
 
-    await expect(probeVideoHasAudio(withAudio, "/usr/bin/ffmpeg")).resolves.toBe(
-      true,
-    );
-    await expect(probeVideoHasAudio(silent, "/usr/bin/ffmpeg")).resolves.toBe(
-      false,
-    );
-    // Force ffmpeg -i path (no sibling ffprobe).
-    await expect(probeVideoHasAudio(withAudio, "ffmpeg")).resolves.toBe(true);
-    await expect(probeVideoHasAudio(silent, "ffmpeg")).resolves.toBe(false);
+    await expect(probeVideoHasAudio(withAudio, ffmpeg)).resolves.toBe(true);
+    await expect(probeVideoHasAudio(silent, ffmpeg)).resolves.toBe(false);
   });
 });

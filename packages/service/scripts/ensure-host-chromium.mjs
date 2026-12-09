@@ -7,16 +7,11 @@
  */
 
 import { spawnSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-} from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadHostToolchainPins } from "../../../scripts/lib/host-toolchain-pins.mjs";
 
 const packageRoot = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const repoRoot = join(packageRoot, "..", "..");
@@ -24,14 +19,7 @@ const destDir = join(packageRoot, "dist", "host", "ms-playwright");
 const require = createRequire(join(packageRoot, "package.json"));
 
 function playwrightVersion() {
-  const pkg = JSON.parse(
-    readFileSync(join(packageRoot, "package.json"), "utf8"),
-  );
-  const raw = pkg.dependencies?.playwright;
-  if (typeof raw !== "string" || raw.length === 0) {
-    throw new Error("ensure-host-chromium: playwright missing from package.json");
-  }
-  return raw.replace(/^[^0-9]*/, "");
+  return loadHostToolchainPins().playwright.version;
 }
 
 /**

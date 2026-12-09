@@ -1,6 +1,9 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
+import { listRootVitestNodeTestExcludeGlobs } from "./scripts/lib/test-file-discovery.mjs";
+
+const nodeTestExclude = listRootVitestNodeTestExcludeGlobs(__dirname);
 
 /**
  * Root UI regression tests (RTL + jsdom).
@@ -23,23 +26,8 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
-    include: [
-      "src/**/*.test.tsx",
-      "src/lib/related-semantic-items.test.ts",
-      "src/lib/resolve-drop-target-folder.test.ts",
-      "src/lib/desktop-context-menu-guard.test.ts",
-      "src/lib/desktop-media-actions.test.ts",
-      "src/hooks/item-leaving-after-delete.test.ts",
-      "src/hooks/item-detail/item-detail-load.test.ts",
-      "src/hooks/item-detail/reset-item-detail-edit-session.test.ts",
-      "src/components/layout/item-chrome/map-domain-to-actions.test.ts",
-      // Vitest suites only (node:test files stay on `node --test` / orphan-guard).
-      "src/services/collector-client.test.ts",
-      "src/services/mcp-setup.test.ts",
-      "src/services/service-mode-bootstrap.test.ts",
-      "src/utils/asset-src.test.ts",
-      "src/utils/youtube-thumbnail.test.ts",
-    ],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    exclude: nodeTestExclude,
     setupFiles: ["src/test/setup-rtl.ts"],
     css: false,
   },

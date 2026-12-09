@@ -53,12 +53,53 @@ export function resolveServiceHostDir(input: {
   return dirname(input.execPath);
 }
 
-function moduleDir(): string {
-  return resolveServiceHostDir({
-    metaUrl: import.meta.url,
-    argv1: process.argv[1],
-    execPath: process.execPath,
+/**
+ * Ordered candidate paths for a host-bundled asset (e.g. `bin/yt-dlp`, `ms-playwright`).
+ * Prefers the running host entry (`argv[1]`) over module location (`metaUrl`),
+ * and includes the monorepo `src-tauri/resources/collector-service-host` tree.
+ */
+export function bundledHostAssetCandidates(
+  relativeSubpath: string,
+  input?: {
+    argv1?: string | undefined;
+    execPath?: string;
+    metaUrl?: string;
+  },
+): string[] {
+  const execPath = input?.execPath ?? process.execPath;
+  const entryRoot = resolveServiceHostDir({
+    argv1: input?.argv1 ?? process.argv[1],
+    execPath,
   });
+  const candidates: string[] = [];
+  const push = (path: string) => {
+    if (!candidates.includes(path)) {
+      candidates.push(path);
+    }
+  };
+  const addRoot = (root: string) => {
+    push(join(root, relativeSubpath));
+    push(
+      join(
+        root,
+        "..",
+        "..",
+        "..",
+        "..",
+        "src-tauri",
+        "resources",
+        "collector-service-host",
+        relativeSubpath,
+      ),
+    );
+  };
+  addRoot(entryRoot);
+  if (typeof input?.metaUrl === "string" && input.metaUrl.length > 0) {
+    const metaRoot = resolveServiceHostDir({ metaUrl: input.metaUrl, execPath });
+    addRoot(metaRoot);
+    push(join(metaRoot, "..", "..", "dist", "host", relativeSubpath));
+  }
+  return candidates;
 }
 
 /**
@@ -71,25 +112,9 @@ export function resolveFfmpegBinary(): string | null {
   }
 
   const exe = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
-  const bundledCandidates = [
-    // Packaged host: collector-service-host/bin/ffmpeg (cli.js sibling)
-    join(moduleDir(), "bin", exe),
-    // Dev: release staging after prepare-service-host-resources (#555)
-    join(
-      moduleDir(),
-      "..",
-      "..",
-      "..",
-      "..",
-      "dist",
-      "collector-release",
-      "collector-service-host",
-      "bin",
-      exe,
-    ),
-  ];
-
-  for (const candidate of bundledCandidates) {
+  for (const candidate of bundledHostAssetCandidates(join("bin", exe), {
+    metaUrl: import.meta.url,
+  })) {
     if (existsSync(candidate)) {
       return candidate;
     }

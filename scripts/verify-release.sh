@@ -54,12 +54,18 @@ npm run test:service-host-lifecycle
 step "large empty-index smoke"
 npm run test:large-empty-index
 
+step "vault index rebuild smoke"
+npm run test:vault-index
+
 step "prepare packaged domain host resources"
 npm run prepare:service-host
 [[ -f src-tauri/resources/collector-service-host/cli.js ]] \
   || fail "packaged host missing cli.js"
 [[ -f src-tauri/resources/collector-service-host/node || -f src-tauri/resources/collector-service-host/node.exe ]] \
   || fail "packaged host missing bundled node"
+
+step "isolated packaged host smoke"
+node scripts/packaged-host-isolation-smoke.mjs
 
 step "tauri build"
 npm run tauri build

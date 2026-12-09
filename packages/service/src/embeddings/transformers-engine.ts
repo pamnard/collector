@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import {
   EMBEDDING_DIMS,
   EMBEDDING_MODEL_ID,
+  EMBEDDING_MODEL_REVISION,
   type EmbeddingEngine,
 } from "@collector/core";
 
@@ -46,6 +47,7 @@ export class TransformersEmbeddingEngine implements EmbeddingEngine {
         env.allowLocalModels = false;
         return (await pipeline("feature-extraction", this.modelId, {
           cache_dir: this.cacheDir,
+          revision: EMBEDDING_MODEL_REVISION,
         })) as FeatureExtractionPipeline;
       })().catch((error: unknown) => {
         // Allow a later encode to retry after transient download/mkdir failure.

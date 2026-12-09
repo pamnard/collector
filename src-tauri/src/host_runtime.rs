@@ -52,8 +52,7 @@ pub fn find_packaged_host_in_roots(
             let node_cli_path = host_dir.join("cli.js");
             let node_bin_path = host_dir.join(NODE_BINARY);
             let mcp_path = host_dir.join(MCP_COMMAND);
-            // Empty placeholder dirs (Tauri resource path before prepare:service-host)
-            // are treated as absent. A half-built tree (node/mcp without cli) fails hard.
+            // Placeholder host dir (no cli yet) is absent; half-built tree fails hard.
             if !node_cli_path.is_file() {
                 if node_bin_path.is_file() || mcp_path.is_file() {
                     return Err(HostRuntimeError::MissingPackagedFile(node_cli_path));
@@ -63,8 +62,37 @@ pub fn find_packaged_host_in_roots(
             let node_cli = require_packaged_file(&node_cli_path)?;
             let node_bin = require_packaged_file(&node_bin_path)?;
             let mcp_command = require_packaged_file(&host_dir.join(MCP_COMMAND))?;
-            // SQLite worker must sit next to cli.js in the packaged CJS tree (#441).
             let _worker = require_packaged_file(&host_dir.join(NODE_SQL_WORKER))?;
+            let _mermaid = require_packaged_file(
+                &host_dir
+                    .join("node_modules")
+                    .join("mermaid")
+                    .join("dist")
+                    .join("mermaid.min.js"),
+            )?;
+            let _golos = require_packaged_file(
+                &host_dir
+                    .join("node_modules")
+                    .join("@fontsource")
+                    .join("golos-text")
+                    .join("package.json"),
+            )?;
+            let _katex = require_packaged_file(
+                &host_dir
+                    .join("node_modules")
+                    .join("katex")
+                    .join("package.json"),
+            )?;
+            #[cfg(windows)]
+            let ytdlp_name = "yt-dlp.exe";
+            #[cfg(not(windows))]
+            let ytdlp_name = "yt-dlp";
+            #[cfg(windows)]
+            let ffmpeg_name = "ffmpeg.exe";
+            #[cfg(not(windows))]
+            let ffmpeg_name = "ffmpeg";
+            let _ytdlp = require_packaged_file(&host_dir.join("bin").join(ytdlp_name))?;
+            let _ffmpeg = require_packaged_file(&host_dir.join("bin").join(ffmpeg_name))?;
             return Ok(Some(PackagedHostRuntime {
                 node_bin,
                 node_cli,
@@ -152,6 +180,53 @@ mod tests {
         fs::write(host_dir.join(NODE_BINARY), b"node")?;
         fs::write(host_dir.join(MCP_COMMAND), b"mcp")?;
         fs::write(host_dir.join(NODE_SQL_WORKER), b"export {};\n")?;
+        fs::create_dir_all(
+            host_dir
+                .join("node_modules")
+                .join("mermaid")
+                .join("dist"),
+        )?;
+        fs::write(
+            host_dir
+                .join("node_modules")
+                .join("mermaid")
+                .join("dist")
+                .join("mermaid.min.js"),
+            b"/* mermaid */",
+        )?;
+        fs::create_dir_all(
+            host_dir
+                .join("node_modules")
+                .join("@fontsource")
+                .join("golos-text"),
+        )?;
+        fs::write(
+            host_dir
+                .join("node_modules")
+                .join("@fontsource")
+                .join("golos-text")
+                .join("package.json"),
+            br#"{"name":"@fontsource/golos-text"}"#,
+        )?;
+        fs::create_dir_all(host_dir.join("node_modules").join("katex"))?;
+        fs::write(
+            host_dir
+                .join("node_modules")
+                .join("katex")
+                .join("package.json"),
+            br#"{"name":"katex"}"#,
+        )?;
+        fs::create_dir_all(host_dir.join("bin"))?;
+        #[cfg(windows)]
+        {
+            fs::write(host_dir.join("bin").join("yt-dlp.exe"), b"yt")?;
+            fs::write(host_dir.join("bin").join("ffmpeg.exe"), b"ff")?;
+        }
+        #[cfg(not(windows))]
+        {
+            fs::write(host_dir.join("bin").join("yt-dlp"), b"yt")?;
+            fs::write(host_dir.join("bin").join("ffmpeg"), b"ff")?;
+        }
         Ok(())
     }
 

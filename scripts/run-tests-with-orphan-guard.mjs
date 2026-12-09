@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { TEST_RUN_ID_ENV } from "./lib/test-run-orphans.mjs";
+import { listNodeTestRunnerAbsPaths } from "./lib/test-file-discovery.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const runId = process.env[TEST_RUN_ID_ENV] || randomUUID();
@@ -42,33 +43,14 @@ for (const ws of workspaces) {
   run(`vitest ${ws}`, "npm", ["run", "test", "--workspace", ws]);
 }
 
-run(
-  "dashboard unit tests",
-  "node",
-  [
-    "--experimental-strip-types",
-    "--test",
-    // dashboard-perf / cover-flight / prune paint races live under vitest RTL (#885)
-    join(root, "src/lib/dashboard-commit.test.ts"),
-    join(root, "src/lib/dashboard-commit-to-display.test.ts"),
-    join(root, "src/lib/dashboard-cover-refresh.test.ts"),
-    join(root, "src/lib/cover-maps.test.ts"),
-    join(root, "src/lib/cover-controller.test.ts"),
-    join(root, "src/lib/cover-path-commit-batcher.test.ts"),
-    join(root, "src/components/items/item-grid-cover-slot.test.ts"),
-    join(root, "src/lib/image-slot-fit.test.ts"),
-    join(root, "src/utils/derived-image-src.test.ts"),
-    join(root, "src/lib/teaser-layout/related-slot-css-width.test.ts"),
-  ],
-);
+const nodeTestFiles = listNodeTestRunnerAbsPaths(root);
+run("node:test suites (src/ + scripts/)", "node", [
+  "--experimental-strip-types",
+  "--test",
+  ...nodeTestFiles,
+]);
 
 run("UI regression tests (RTL + jsdom)", "npm", ["run", "test:ui"]);
-
-run(
-  "test-run orphan scanner unit tests",
-  "node",
-  ["--test", join(root, "scripts/lib/test-run-orphans.test.mjs")],
-);
 
 run(
   "alerts channel guard (#442)",
@@ -92,6 +74,18 @@ run(
   "CodeMirror lazy-load guard (#803)",
   "node",
   ["--test", join(root, "scripts/assert-codemirror-lazy.test.mjs")],
+);
+
+run(
+  "toolchain freshness and metadata guard",
+  "node",
+  ["--test", join(root, "scripts/assert-toolchain-freshness.test.mjs")],
+);
+
+run(
+  "all tests registered in npm test harness",
+  "node",
+  ["--test", join(root, "scripts/assert-all-tests-executed.test.mjs")],
 );
 
 run(

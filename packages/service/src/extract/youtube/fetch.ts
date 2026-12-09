@@ -355,6 +355,12 @@ export function classifyYtdlpFailure(input: {
       message: `YouTube cookies unavailable: ${detail}`,
     };
   }
+  if (/The page needs to be reloaded/i.test(blob)) {
+    return {
+      code: "download_failed",
+      message: `yt-dlp player session stale or outdated binary (update bundled yt-dlp): ${detail}`,
+    };
+  }
   return {
     code: "download_failed",
     message: `yt-dlp failed: ${detail}`,

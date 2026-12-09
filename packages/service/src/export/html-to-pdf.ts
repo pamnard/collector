@@ -8,7 +8,7 @@ import { access } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveServiceHostDir } from "../host/node-cover.js";
+import { bundledHostAssetCandidates } from "../host/node-cover.js";
 
 export type HtmlToPdf = (html: string) => Promise<Uint8Array>;
 
@@ -32,25 +32,10 @@ export function resolvePlaywrightBrowsersPath(input?: {
     return fromEnv;
   }
 
-  const root = resolveServiceHostDir({
+  for (const candidate of bundledHostAssetCandidates(BROWSERS_DIR_NAME, {
     argv1: input?.argv1 ?? process.argv[1],
     execPath: input?.execPath ?? process.execPath,
-  });
-  const candidates = [
-    join(root, BROWSERS_DIR_NAME),
-    join(
-      root,
-      "..",
-      "..",
-      "..",
-      "..",
-      "dist",
-      "collector-release",
-      "collector-service-host",
-      BROWSERS_DIR_NAME,
-    ),
-  ];
-  for (const candidate of candidates) {
+  })) {
     if (exists(candidate)) {
       return candidate;
     }

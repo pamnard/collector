@@ -1,11 +1,10 @@
 /**
  * Ensure yt-dlp sits next to the local domain host (`dist/host/bin/`), same
  * layout as the packaged release (#317). Downloads a pinned standalone binary
- * when missing — not a user PATH install.
+ * when missing or when the on-disk SHA-256 no longer matches the manifest.
  *
- * Cache layout matches scripts/prepare-service-host-resources.sh:
- *   .cache/collector-node/yt-dlp-${platformArch}-v${VERSION}/
- * SHA-256 pins match yt-dlp 2026.08.19 SHA2-256SUMS.
+ * Pins: scripts/host-toolchain-pins.json
+ * Cache: .cache/collector-node/yt-dlp-${platformArch}-v${VERSION}/
  */
 
 import { createHash } from "node:crypto";
@@ -17,44 +16,27 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  statSync,
   unlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
+import {
+  hostPlatformArch,
+  loadHostToolchainPins,
+} from "../../../scripts/lib/host-toolchain-pins.mjs";
 
-const YT_DLP_VERSION = process.env.COLLECTOR_YT_DLP_VERSION ?? "2026.08.19";
-
-/** Asset → sha256 for the pinned release (SHA2-256SUMS). */
-const YT_DLP_SHA256 = {
-  "yt-dlp_linux":
-    "58162f9bfdc27458ea47bfcb311cf47028f17d8154a8bf7d689861d46399230a",
-  "yt-dlp_linux_aarch64":
-    "b16e4dab368a816cd05d477d698a605a6ae87ccee1c8ffd38fa21d7254141fcc",
-  "yt-dlp_macos":
-    "0f192b7ec147ab6288885d6351d9ab67367640029b4377576ef46dd79cf7b202",
-  "yt-dlp.exe":
-    "66674953fe251b89f4d08c5f0e35e0728679bd67ab3d7d05c0562af101dd3e7a",
-};
+const pins = loadHostToolchainPins();
+const YT_DLP_VERSION =
+  process.env.COLLECTOR_YT_DLP_VERSION ?? pins.ytDlp.version;
+const YT_DLP_SHA256 = pins.ytDlp.sha256;
 
 const packageRoot = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const repoRoot = join(packageRoot, "..", "..");
 const destDir = join(packageRoot, "dist", "host", "bin");
-
-function platformArch() {
-  const platform = process.platform;
-  const arch = process.arch;
-  if (platform === "win32" && arch === "arm64") return "win-arm64";
-  if (platform === "win32") return "win-x64";
-  if (platform === "darwin" && arch === "arm64") return "darwin-arm64";
-  if (platform === "darwin") return "darwin-x64";
-  if (platform === "linux" && arch === "arm64") return "linux-arm64";
-  if (platform === "linux") return "linux-x64";
-  throw new Error(
-    `ensure-host-ytdlp: unsupported platform ${platform}/${arch}`,
-  );
-}
 
 function platformAsset(arch) {
   switch (arch) {
@@ -73,13 +55,46 @@ function platformAsset(arch) {
   }
 }
 
+function shaSidecarPath(binPath) {
+  return `${binPath}.sha256`;
+}
+
+function writeShaSidecar(binPath, size, hash) {
+  writeFileSync(shaSidecarPath(binPath), `${size}:${hash}\n`);
+}
+
+function sha256Of(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function matchesExpectedSha(binPath, expected) {
+  if (!existsSync(binPath)) {
+    return false;
+  }
+  const actualSize = statSync(binPath).size;
+  const side = shaSidecarPath(binPath);
+  if (existsSync(side)) {
+    const [sizePart, hashPart] = readFileSync(side, "utf8").trim().split(":");
+    if (Number(sizePart) === actualSize && hashPart === expected) {
+      return true;
+    }
+  }
+  const actual = sha256Of(binPath);
+  if (actual === expected) {
+    writeShaSidecar(binPath, actualSize, actual);
+    return true;
+  }
+  return false;
+}
+
 function assertSha256(path, expected) {
-  const actual = createHash("sha256").update(readFileSync(path)).digest("hex");
+  const actual = sha256Of(path);
   if (actual !== expected) {
     throw new Error(
       `ensure-host-ytdlp: sha256 mismatch for ${path}: got ${actual}, expected ${expected}`,
     );
   }
+  writeShaSidecar(path, statSync(path).size, actual);
 }
 
 async function download(url, dest) {
@@ -103,7 +118,7 @@ async function download(url, dest) {
 }
 
 async function main() {
-  const arch = platformArch();
+  const arch = hostPlatformArch();
   const { asset, binName } = platformAsset(arch);
   const expectedSha = YT_DLP_SHA256[asset];
   if (!expectedSha) {
@@ -111,8 +126,7 @@ async function main() {
   }
 
   const dest = join(destDir, binName);
-  if (existsSync(dest)) {
-    assertSha256(dest, expectedSha);
+  if (matchesExpectedSha(dest, expectedSha)) {
     console.log(`[ensure-host-ytdlp] already present ${dest}`);
     return;
   }
@@ -124,7 +138,10 @@ async function main() {
     `yt-dlp-${arch}-v${YT_DLP_VERSION}`,
   );
   const cached = join(cacheRoot, binName);
-  if (!existsSync(cached)) {
+  if (!matchesExpectedSha(cached, expectedSha)) {
+    if (existsSync(cached)) {
+      unlinkSync(cached);
+    }
     const url = `https://github.com/yt-dlp/yt-dlp/releases/download/${YT_DLP_VERSION}/${asset}`;
     console.log(`[ensure-host-ytdlp] download ${url}`);
     await download(url, cached);

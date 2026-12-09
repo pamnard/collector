@@ -1,16 +1,22 @@
 /**
- * Dashboard perf smoke — Playwright runner on OS-level :1420.
+ * Dashboard perf smoke — Playwright runner on OS-level :1420 (Tauri web UI).
  *
  *   npm run test:dashboard-perf
  *   node scripts/dashboard-perf-smoke.mjs
  *
+ * Injects `window.__COLLECTOR_PERF_SMOKE_HOST__` so the UI dials the living
+ * domain host without Tauri APIs (product stays Tauri-only; this is smoke-only).
+ *
  * Env:
+ *   COLLECTOR_DATA_DIR — read collector-service.base-url + host token (preferred)
+ *   COLLECTOR_SERVICE_BASE_URL + COLLECTOR_HOST_TOKEN — explicit host dial
  *   WEB_SMOKE_URL — default http://127.0.0.1:1420/
  *   DASHBOARD_PERF_FOLDER_PATH — force target folder path
  *   DASHBOARD_PERF_MIN_ITEMS — default 30
  *   DASHBOARD_PERF_ITERATIONS — default 3
  */
 import { chromium } from "playwright";
+import { readHostDialFromDataDir } from "./lib/host-token.mjs";
 
 const STAND_URL = (process.env.WEB_SMOKE_URL?.trim() || "http://127.0.0.1:1420/").replace(
   /\/?$/,
@@ -242,6 +248,28 @@ async function runViewModeSwitch(page, { target, from, to, scenario }) {
   return waitForLatestRun(page);
 }
 
+function resolvePerfSmokeHostConnection() {
+  const baseUrlExplicit = process.env.COLLECTOR_SERVICE_BASE_URL?.trim();
+  const tokenExplicit =
+    process.env.COLLECTOR_HOST_TOKEN?.trim() ||
+    process.env.COLLECTOR_SERVICE_HOST_TOKEN?.trim();
+  if (baseUrlExplicit && tokenExplicit) {
+    return { baseUrl: baseUrlExplicit, token: tokenExplicit };
+  }
+
+  const dataDir = process.env.COLLECTOR_DATA_DIR?.trim();
+  if (!dataDir) {
+    throw new Error(
+      "set COLLECTOR_DATA_DIR or COLLECTOR_SERVICE_BASE_URL + COLLECTOR_HOST_TOKEN for perf smoke host dial",
+    );
+  }
+  const dial = readHostDialFromDataDir(dataDir);
+  if (!dial) {
+    throw new Error("host baseUrl/token missing under COLLECTOR_DATA_DIR");
+  }
+  return dial;
+}
+
 async function main() {
   if (!(await probeStand(STAND_URL))) {
     fail(
@@ -250,12 +278,16 @@ async function main() {
     return;
   }
 
+  const hostConnection = resolvePerfSmokeHostConnection();
   const perfUrl = `${STAND_URL}?dashboardPerf=1`;
   const browser = await chromium.launch({ headless: true });
   const collected = [];
 
   try {
     const page = await browser.newPage();
+    await page.addInitScript((connection) => {
+      window.__COLLECTOR_PERF_SMOKE_HOST__ = connection;
+    }, hostConnection);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(perfUrl, { waitUntil: "domcontentloaded", timeout: READY_TIMEOUT_MS });
     await assertShell(page);
