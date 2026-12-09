@@ -10,8 +10,6 @@ import type {
   UpdateItemInput,
   WaitDerivedResult,
 } from "../domain.js";
-import type { DashboardLoadHandlers, Subscription } from "./shared.js";
-
 /** Server-side dashboard ID list sort (#339). Keys must be allowlisted by the index. */
 export type DashboardItemSortDir = "asc" | "desc";
 
@@ -49,15 +47,6 @@ export interface SearchItemsResult {
   /** Total matching ids in the vault (not just this page). */
   total: number;
   offset: number;
-}
-
-/**
- * @deprecated Prefer {@link IndexQueryResult} via {@link ItemsPort.queryIndex}.
- * Index sync status lives on {@link IndexPort} (#163 / #362 / #364).
- */
-export interface DashboardItemIdsResult {
-  itemIds: string[];
-  totalCount: number;
 }
 
 export interface ActiveVaultResult {
@@ -207,41 +196,6 @@ export interface ItemsPort {
     ids: string[],
     options?: { signal?: AbortSignal },
   ): AsyncIterable<ItemFile>;
-  /** @deprecated Use {@link ItemsPort.queryIndex}. */
-  fetchDashboardIndexPage(
-    filter: NavFilter,
-    query: string | undefined,
-    page: { limit: number; offset: number },
-    sort?: DashboardItemSort,
-  ): Promise<DashboardIndexPage>;
-  /** @deprecated Use {@link ItemsPort.queryIndex}. */
-  listDashboardItemIds(
-    filter: NavFilter,
-    query?: string,
-    sort?: DashboardItemSort,
-  ): Promise<DashboardItemIdsResult>;
-  /** @deprecated Compose {@link ItemsPort.queryIndex} + IndexPort subscribe in UI (#367). */
-  subscribeDashboardLoad(
-    filter: NavFilter,
-    query: string,
-    handlers: DashboardLoadHandlers,
-    signal?: AbortSignal,
-    sort?: DashboardItemSort,
-  ): Subscription;
-  /** @deprecated Use {@link ItemsPort.hydrate}. */
-  streamDashboardItems(
-    itemIds: string[],
-    offset: number,
-    limit: number,
-    onItem: (item: ItemFile) => void,
-    signal?: AbortSignal,
-  ): Promise<void>;
-  /** @deprecated Use {@link ItemsPort.hydrate} (collect into an array at the call site). */
-  loadDashboardItems(
-    itemIds: string[],
-    offset: number,
-    limit?: number,
-  ): Promise<ItemFile[]>;
   getItemById(itemId: string): Promise<GetItemResult>;
   /** Exact-folder chronological neighbors (#344). */
   getAdjacentItems(itemId: string): Promise<AdjacentItemsResult>;

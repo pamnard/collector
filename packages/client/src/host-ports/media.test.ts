@@ -1,6 +1,6 @@
 /**
  * createHostMediaPort against a real service host (#923).
- * Attach / list / cover / replace / delete over HTTP with Node thumbnail paths.
+ * Attach / list / cover / replace / delete over HTTP.
  */
 
 import {
@@ -19,7 +19,6 @@ import {
 import { createCollectorHostService } from "../host-collector-client.js";
 import { createHttpHostTransport } from "../http-host-transport.js";
 import { createHostSessionCtx } from "../host-session-ctx.js";
-import { createNodeThumbnailPaths } from "../node-thumbnails.js";
 import { createHostMediaPort } from "./media.js";
 
 const dirs: string[] = [];
@@ -81,19 +80,13 @@ describe("createHostMediaPort (#923)", () => {
         const service = createCollectorHostService(transport);
         await service.boot.ensureActiveVault();
 
-        const port = createHostMediaPort(
-          createHostSessionCtx(transport, {
-            thumbnails: createNodeThumbnailPaths(transport),
-          }),
-        );
+        const port = createHostMediaPort(createHostSessionCtx(transport));
 
         const item = await service.items.createItem({
           title: "Media port note",
           content_type: "note",
           content: "m",
         });
-
-        expect(await port.resolveItemThumbnailPath(item)).toBeNull();
 
         const attached = await port.attachMediaFiles(item.id, [
           { name: "dot.png", bytes: PNG_1X1 },
@@ -110,9 +103,6 @@ describe("createHostMediaPort (#923)", () => {
         const covered = await port.setItemCoverFromMedia(item.id, mediaId);
         expect(covered.id).toBe(item.id);
         expect(covered.thumbnail ?? null).toBeNull();
-        const coverPath = await port.resolveItemThumbnailPath(covered);
-        expect(typeof coverPath).toBe("string");
-        expect(coverPath!.length).toBeGreaterThan(0);
 
         const replaced = await port.replaceItemMedia(item.id, mediaId, {
           name: "dot2.png",

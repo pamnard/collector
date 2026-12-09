@@ -1,10 +1,9 @@
 import {
   ITEM_FILES,
   inferMediaType,
-  mediaManifestSchema,
   sanitizeMediaFilename,
 } from "@collector/shared";
-import type { MediaFileMeta, MediaManifest } from "@collector/shared";
+import type { MediaFileMeta } from "@collector/shared";
 import type { FileSystemAdapter } from "../adapters/types.js";
 import { sha1Bytes } from "../util/sha1.js";
 import {
@@ -76,36 +75,6 @@ export function mediaFilePath(
     return joinSegments(root, originalFilename);
   }
   return joinSegments(root, mediaStoredFilename(mediaId, originalFilename));
-}
-
-/** @deprecated Manifest is not the source of truth for gallery (#279). */
-export async function readMediaManifest(
-  fs: FileSystemAdapter,
-  vaultRootPath: string,
-  itemRelativePath: string,
-): Promise<MediaManifest> {
-  const path = itemMediaManifestPath(vaultRootPath, itemRelativePath);
-  if (!(await fs.exists(path))) {
-    return { files: [] };
-  }
-
-  const raw = await fs.readText(path);
-  return mediaManifestSchema.parse(JSON.parse(raw));
-}
-
-/** @deprecated Do not write on attach/list (#279). */
-export async function writeMediaManifest(
-  fs: FileSystemAdapter,
-  vaultRootPath: string,
-  itemRelativePath: string,
-  manifest: MediaManifest,
-): Promise<void> {
-  const parsed = mediaManifestSchema.parse(manifest);
-  await fs.mkdir(itemMediaRoot(vaultRootPath, itemRelativePath));
-  await fs.writeText(
-    itemMediaManifestPath(vaultRootPath, itemRelativePath),
-    JSON.stringify(parsed, null, 2),
-  );
 }
 
 function shouldSkipMediaDirEntry(name: string): boolean {

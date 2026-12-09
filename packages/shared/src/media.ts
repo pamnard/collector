@@ -1,12 +1,4 @@
-import { z } from "zod";
 import type { MediaType } from "./constants.js";
-import { mediaFileMetaSchema } from "./schemas.js";
-
-export const mediaManifestSchema = z.object({
-  files: z.array(mediaFileMetaSchema).default([]),
-});
-
-export type MediaManifest = z.infer<typeof mediaManifestSchema>;
 
 export function inferMediaType(filename: string): MediaType {
   const ext = filename.split(".").pop()?.toLowerCase() ?? "";

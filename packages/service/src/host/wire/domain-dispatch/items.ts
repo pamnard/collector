@@ -41,28 +41,6 @@ export const ITEMS_DISPATCH = {
       return runtime.itemsSearch.searchItems(query, filter, page);
     },
   },
-  [M.fetchDashboardIndexPage]: {
-    handle: async (runtime, params) => {
-      const p = asObject(params, M.fetchDashboardIndexPage);
-      const filter = parseNavFilter(p.filter, M.fetchDashboardIndexPage);
-      const query = typeof p.query === "string" ? p.query : undefined;
-      if (!p.page || typeof p.page !== "object" || Array.isArray(p.page)) {
-        badRequest(`${M.fetchDashboardIndexPage}: page required`);
-      }
-      const page = p.page as Record<string, unknown>;
-      if (typeof page.limit !== "number" || typeof page.offset !== "number") {
-        badRequest(`${M.fetchDashboardIndexPage}: page.limit/offset required`);
-      }
-      const sort = parseDashboardItemSort(p.sort, M.fetchDashboardIndexPage);
-      await runtime.ensureInitialized();
-      return runtime.itemsSearch.fetchDashboardIndexPage(
-        filter,
-        query,
-        { limit: page.limit, offset: page.offset },
-        sort,
-      );
-    },
-  },
   [M.queryIndex]: {
     handle: async (runtime, params) => {
       const p = asObject(params, M.queryIndex);
@@ -83,16 +61,6 @@ export const ITEMS_DISPATCH = {
         { limit: page.limit, offset: page.offset },
         sort,
       );
-    },
-  },
-  [M.listDashboardItemIds]: {
-    handle: async (runtime, params) => {
-      const p = asObject(params, M.listDashboardItemIds);
-      const filter = parseNavFilter(p.filter, M.listDashboardItemIds);
-      const query = typeof p.query === "string" ? p.query : undefined;
-      const sort = parseDashboardItemSort(p.sort, M.listDashboardItemIds);
-      await runtime.ensureInitialized();
-      return runtime.itemsSearch.listDashboardItemIds(filter, query, sort);
     },
   },
   [M.loadDashboardItems]: {

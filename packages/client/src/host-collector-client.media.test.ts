@@ -1,10 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { startServiceHost } from "@collector/service/host";
+import {
+  resolveServiceHostToken,
+  startServiceHost,
+} from "@collector/service/host";
 import {
   useTempDataDirs,
   waitForItemIndexed,
 } from "./host-collector-client-test-harness.js";
-import { connectCollectorHostService } from "./host-collector-client-node.js";
+import { createCollectorHostServiceClient } from "./host-collector-client.js";
+import { createHttpHostTransport } from "./http-host-transport.js";
+import { createNodeSnapshotPort } from "./node-snapshot-port.js";
+import { createNodeThumbnailPaths } from "./node-thumbnails.js";
+
+async function connectWithThumbnails(baseUrl: string, dataDir: string) {
+  const transport = await createHttpHostTransport({
+    baseUrl,
+    token: await resolveServiceHostToken({ dataDir }),
+  });
+  const thumbnails = createNodeThumbnailPaths(transport);
+  const client = createCollectorHostServiceClient(transport, {
+    snapshot: createNodeSnapshotPort(transport),
+    thumbnails,
+  });
+  return { client, thumbnails };
+}
 
 describe("CollectorHostServiceClient media (#159 / #353 / #922)", () => {
   const { mktemp } = useTempDataDirs();
@@ -13,7 +32,10 @@ describe("CollectorHostServiceClient media (#159 / #353 / #922)", () => {
     const dataDir = mktemp("collector-host-media-");
     const host = await startServiceHost({ dataDir, port: 0 });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const { client, thumbnails } = await connectWithThumbnails(
+        host.baseUrl,
+        dataDir,
+      );
       try {
         const item = await client.items.createItem({
           title: "Media note",
@@ -37,10 +59,10 @@ describe("CollectorHostServiceClient media (#159 / #353 / #922)", () => {
         const listed = await client.media.listItemMedia(item.id);
         expect(listed.some((m) => m.id === attached[0]!.id)).toBe(true);
 
-        const thumb = await client.media.resolveItemThumbnailPath(item);
+        const thumb = await thumbnails.resolveItemThumbnailPath(item);
         expect(thumb === null || typeof thumb === "string").toBe(true);
 
-        const thumbs = await client.media.resolveItemThumbnailPaths([item]);
+        const thumbs = await thumbnails.resolveItemThumbnailPaths([item]);
         expect(thumbs instanceof Map).toBe(true);
         expect(thumbs.has(item.id)).toBe(true);
 
@@ -59,7 +81,10 @@ describe("CollectorHostServiceClient media (#159 / #353 / #922)", () => {
     const dataDir = mktemp("collector-host-media-replace-");
     const host = await startServiceHost({ dataDir, port: 0 });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const { client, thumbnails } = await connectWithThumbnails(
+        host.baseUrl,
+        dataDir,
+      );
       try {
         const item = await client.items.createItem({
           title: "Replace media note",
@@ -96,7 +121,7 @@ describe("CollectorHostServiceClient media (#159 / #353 / #922)", () => {
         expect(covered.id).toBe(item.id);
         // Cover SoT is cover.webp on disk (#276/#279); FM thumbnail stays null.
         expect(covered.thumbnail ?? null).toBeNull();
-        const coverPath = await client.media.resolveItemThumbnailPath(covered);
+        const coverPath = await thumbnails.resolveItemThumbnailPath(covered);
         expect(typeof coverPath).toBe("string");
         expect(coverPath!.length).toBeGreaterThan(0);
       } finally {

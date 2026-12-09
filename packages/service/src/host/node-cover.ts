@@ -1,7 +1,6 @@
 /**
  * Node domain-host cover generation (#255 / #267).
- * Browser path uses canvas in `src/services/thumbnail-service.ts`.
- *
+ * Host-only: ffmpeg + sharp for vault media covers.
  * Video cover seek: 5% of duration (shared `@collector/shared` policy).
  */
 

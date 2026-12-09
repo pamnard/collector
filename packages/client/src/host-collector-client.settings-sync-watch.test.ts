@@ -1,5 +1,5 @@
 import type { AppSettings } from "@collector/shared";
-import type { DashboardIndexPage, VaultIndexSyncStatus } from "@collector/api";
+import type { VaultIndexSyncStatus } from "@collector/api";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -73,7 +73,10 @@ describe("CollectorHostServiceClient settings/sync/watch (#161 / #163 / #164 / #
         });
 
         // Kick off filesystem sync; status should move through running/done.
-        await client.items.listDashboardItemIds("all");
+        await client.items.queryIndex("all", undefined, {
+          limit: 60,
+          offset: 0,
+        });
 
         const latest = await waitForVaultIndexSyncDone(client);
         expect(latest.status).toBe("done");
@@ -98,7 +101,10 @@ describe("CollectorHostServiceClient settings/sync/watch (#161 / #163 / #164 / #
       const client = await connectCollectorHostService(host.baseUrl, { dataDir });
       try {
         const active = await client.boot.ensureActiveVault();
-        await client.items.listDashboardItemIds("all");
+        await client.items.queryIndex("all", undefined, {
+          limit: 60,
+          offset: 0,
+        });
 
         await client.startVaultFilesystemWatcher(active.vault.id, active.path);
         expect(await client.isVaultFilesystemWatcherActive()).toBe(true);
@@ -109,12 +115,18 @@ describe("CollectorHostServiceClient settings/sync/watch (#161 / #163 / #164 / #
 
         // Vault index sync / derived refresh are async (#631/#766); wait for the
         // welcome (or any) item before exercising the watcher mutation path (#817).
-        let ids = await client.items.listDashboardItemIds("all");
-        await vi.waitFor(async () => {
-          ids = await client.items.listDashboardItemIds("all");
-          expect(ids.itemIds.length).toBeGreaterThan(0);
+        let page = await client.items.queryIndex("all", undefined, {
+          limit: 60,
+          offset: 0,
         });
-        const targetId = ids.itemIds[0]!;
+        await vi.waitFor(async () => {
+          page = await client.items.queryIndex("all", undefined, {
+            limit: 60,
+            offset: 0,
+          });
+          expect(page.ids.length).toBeGreaterThan(0);
+        });
+        const targetId = page.ids[0]!;
         const target = (await client.items.getItemById(targetId)).item;
         const docPath = join(active.path, target.id);
         const before = await client.items.getItemById(target.id);
@@ -182,32 +194,20 @@ describe("CollectorHostServiceClient settings/sync/watch (#161 / #163 / #164 / #
         unsub.unsubscribe();
 
         const active = await client.boot.ensureActiveVault();
-        let page: DashboardIndexPage | null = null;
-        let complete = false;
-        client.items.subscribeDashboardLoad("all", "", {
-          onIndexPage: (next) => {
-            page = next;
-          },
-          onLoadComplete: () => {
-            complete = true;
-          },
+        const indexPage = await client.items.queryIndex("all", "", {
+          limit: 60,
+          offset: 0,
         });
-        const loadDeadline = Date.now() + 5_000;
-        while ((!page || !complete) && Date.now() < loadDeadline) {
-          await new Promise((r) => setTimeout(r, 50));
-        }
-        expect(complete).toBe(true);
-        expect(page).not.toBeNull();
-        expect(page!.totalCount).toBeGreaterThanOrEqual(0);
+        expect(indexPage.total).toBeGreaterThanOrEqual(0);
 
         const snapshotPort = createCollectorHostDashboardSnapshotPort();
         const snap = snapshotPort.buildDashboardSnapshot({
           vaultId: active.vault.id,
           filter: "all",
           search: "",
-          itemIds: page!.itemIds,
+          itemIds: indexPage.ids,
           items: [],
-          totalCount: page!.totalCount,
+          totalCount: indexPage.total,
           streamEndOffset: 0,
         });
         expect(snap.vault_id).toBe(active.vault.id);

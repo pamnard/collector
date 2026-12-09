@@ -160,7 +160,10 @@ describe("CollectorHostServiceClient vaults/boot/index (#160 / #162 / #922)", ()
         const active = await client.boot.ensureActiveVault();
         expect(typeof active.vault.id).toBe("string");
         expect(active.vault.id.length).toBeGreaterThan(0);
-        await client.items.listDashboardItemIds("all");
+        await client.items.queryIndex("all", undefined, {
+          limit: 10,
+          offset: 0,
+        });
         expect((await waitForVaultIndexSyncDone(client)).status).toBe("done");
         const page = await client.items.queryIndex("all", undefined, {
           limit: 10,

@@ -421,16 +421,27 @@ if [[ ! -f "$HOST_OUT/bin/${YT_DLP_BIN_NAME}" ]]; then
 fi
 
 echo "==> ship playwright + playwright-core for htmlToPdf createRequire (#304)"
-# Must match the pin ensure-host-chromium uses (packages/service), not a
-# differently versioned root hoist (root may have another playwright).
-PLAYWRIGHT_SRC="$ROOT/packages/service/node_modules/playwright"
-PLAYWRIGHT_CORE_SRC="$ROOT/packages/service/node_modules/playwright-core"
-if [[ ! -d "$PLAYWRIGHT_SRC" ]]; then
-  echo "FAIL: playwright missing at $PLAYWRIGHT_SRC (workspace pin for @collector/service)" >&2
+# Resolve from @collector/service (nested or hoisted). Version must match pin —
+# same source ensure-host-chromium uses.
+PLAYWRIGHT_SRC="$(
+  node -e "process.stdout.write(require('path').dirname(require.resolve('playwright/package.json',{paths:['$ROOT/packages/service']})))"
+)"
+PLAYWRIGHT_CORE_SRC="$(
+  node -e "process.stdout.write(require('path').dirname(require.resolve('playwright-core/package.json',{paths:['$ROOT/packages/service']})))"
+)"
+PLAYWRIGHT_RESOLVED="$(node -e "process.stdout.write(require('$PLAYWRIGHT_SRC/package.json').version)")"
+PLAYWRIGHT_CORE_RESOLVED="$(node -e "process.stdout.write(require('$PLAYWRIGHT_CORE_SRC/package.json').version)")"
+PLAYWRIGHT_PIN="$(read_pin playwright version)"
+if [[ "$PLAYWRIGHT_RESOLVED" != "$PLAYWRIGHT_PIN" ]]; then
+  echo "FAIL: playwright resolved $PLAYWRIGHT_RESOLVED != pin $PLAYWRIGHT_PIN" >&2
   exit 1
 fi
-if [[ ! -d "$PLAYWRIGHT_CORE_SRC" ]]; then
-  echo "FAIL: playwright-core missing at $PLAYWRIGHT_CORE_SRC (workspace pin for @collector/service)" >&2
+if [[ "$PLAYWRIGHT_CORE_RESOLVED" != "$PLAYWRIGHT_RESOLVED" ]]; then
+  echo "FAIL: playwright-core $PLAYWRIGHT_CORE_RESOLVED != playwright $PLAYWRIGHT_RESOLVED" >&2
+  exit 1
+fi
+if [[ ! -d "$PLAYWRIGHT_SRC" || ! -d "$PLAYWRIGHT_CORE_SRC" ]]; then
+  echo "FAIL: playwright / playwright-core unresolved for @collector/service" >&2
   exit 1
 fi
 rm -rf "$HOST_OUT/node_modules/playwright" "$HOST_OUT/node_modules/playwright-core"

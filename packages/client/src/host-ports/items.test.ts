@@ -1,6 +1,7 @@
 /**
  * createHostItemsPort against a real service host (#923).
- * CRUD / search / queryIndex outcomes over HTTP; stream abort is client-local.
+ * CRUD / search / queryIndex outcomes over HTTP; mid-chunk hydrate abort
+ * (between yields) lives here — chunk-boundary abort is in items-hydrate.test.ts.
  */
 
 import {
@@ -172,7 +173,7 @@ describe("createHostItemsPort (#923)", () => {
     }
   });
 
-  it("streamDashboardItems stops yielding after abort mid-loop", async () => {
+  it("hydrate stops yielding after abort mid-loop", async () => {
     const items = [
       { id: "a.md", title: "A" },
       { id: "b.md", title: "B" },
@@ -188,18 +189,15 @@ describe("createHostItemsPort (#923)", () => {
     const controller = new AbortController();
     const seen: string[] = [];
 
-    await port.streamDashboardItems(
-      items.map((item) => item.id),
-      0,
-      items.length,
-      (item) => {
-        seen.push(item.id);
-        if (item.id === "a.md") {
-          controller.abort();
-        }
-      },
-      controller.signal,
-    );
+    for await (const item of port.hydrate(
+      items.map((row) => row.id),
+      { signal: controller.signal },
+    )) {
+      seen.push(item.id);
+      if (item.id === "a.md") {
+        controller.abort();
+      }
+    }
 
     expect(seen).toEqual(["a.md"]);
     expect(transport.request).toHaveBeenCalledTimes(1);

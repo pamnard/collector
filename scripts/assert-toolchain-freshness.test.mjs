@@ -2,7 +2,7 @@
  * Guard: host toolchain pins stay fresh and product metadata aligns with pins.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,31 @@ import {
 } from "./lib/host-toolchain-pins.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Strip npm range prefixes for equality across workspaces. */
+function normalizeDeclaredVersion(raw) {
+  return String(raw).replace(/^[\^~]/, "").trim();
+}
+
+function listWorkspacePackageJsonPaths() {
+  const paths = [join(root, "package.json")];
+  const packagesDir = join(root, "packages");
+  for (const name of readdirSync(packagesDir)) {
+    const candidate = join(packagesDir, name, "package.json");
+    if (existsSync(candidate)) {
+      paths.push(candidate);
+    }
+  }
+  return paths;
+}
+
+function collectDeclaredDeps(pkg) {
+  return {
+    ...(pkg.dependencies ?? {}),
+    ...(pkg.devDependencies ?? {}),
+    ...(pkg.optionalDependencies ?? {}),
+  };
+}
 
 /** @param {string} v */
 function parseSemverTriple(v) {
@@ -83,6 +108,47 @@ describe("toolchain freshness and metadata guard", () => {
     assert.equal(
       rootPkg.devDependencies?.playwright ?? rootPkg.dependencies?.playwright,
       pins.playwright.version,
+    );
+  });
+
+  it("shared dependency names declare one version across workspaces", () => {
+    /** @type {Map<string, Map<string, string>>} */
+    const byName = new Map();
+    for (const abs of listWorkspacePackageJsonPaths()) {
+      const pkg = JSON.parse(readFileSync(abs, "utf8"));
+      const label = abs.slice(root.length + 1);
+      for (const [name, version] of Object.entries(collectDeclaredDeps(pkg))) {
+        if (name.startsWith("@collector/")) {
+          continue;
+        }
+        const normalized = normalizeDeclaredVersion(version);
+        if (!byName.has(name)) {
+          byName.set(name, new Map());
+        }
+        byName.get(name).set(label, normalized);
+      }
+    }
+
+    /** @type {string[]} */
+    const drifts = [];
+    for (const [name, locations] of byName) {
+      if (locations.size < 2) {
+        continue;
+      }
+      const versions = new Set(locations.values());
+      if (versions.size === 1) {
+        continue;
+      }
+      const detail = [...locations.entries()]
+        .map(([loc, ver]) => `${loc}=${ver}`)
+        .join(", ");
+      drifts.push(`${name}: ${detail}`);
+    }
+
+    assert.equal(
+      drifts.length,
+      0,
+      `workspace dependency version drift (align package.json files):\n  - ${drifts.join("\n  - ")}`,
     );
   });
 

@@ -32,8 +32,6 @@ import type { DomainWireHandlerMap } from "./domain-methods.js";
  */
 export const CLIENT_ORCHESTRATED_PORT_METHODS = [
   "hydrate",
-  "streamDashboardItems",
-  "subscribeDashboardLoad",
   "subscribeTags",
   "subscribeFolderTree",
   "subscribeAppSettings",

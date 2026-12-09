@@ -8,7 +8,6 @@ export {
 } from "./constants.js";
 
 export type {
-  DashboardLoadHandlers,
   ServiceSubscribeHandlers,
   Subscription,
 } from "./shared.js";
@@ -19,7 +18,6 @@ export type {
   AdjacentItemsResult,
   BacklinkSource,
   DashboardIndexPage,
-  DashboardItemIdsResult,
   DashboardItemSort,
   DashboardItemSortDir,
   GetItemResult,

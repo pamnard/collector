@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 /**
- * Live upstream contracts: pinned yt-dlp vs GitHub latest, bundled yt-dlp probe,
- * and one metadata fetch per social extractor (real network).
+ * Actionable upstream contracts:
+ * - version freshness for third-party tools/libs we can bump ourselves
+ * - live metadata probes only for our four authored extractors
+ *   (Pinterest, Instagram, Twitter/X, Reddit)
+ *
+ * YouTube is not probed live: we do not own a YouTube parser; freshness of
+ * yt-dlp is the fixable signal.
  *
  * Skip offline: COLLECTOR_SKIP_LIVE_CONTRACTS=1
  */
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   evaluateYtDlpPinFreshness,
   loadHostToolchainPins,
@@ -17,14 +21,37 @@ import {
 } from "./lib/host-toolchain-pins.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const YT_DLP_PROBE_TIMEOUT_MS = 45_000;
-const FETCH_TIMEOUT_MS = 20_000;
+const FETCH_TIMEOUT_MS = 25_000;
 
-/** Stable public targets (fixed URLs / ids for contract drift). */
+/**
+ * Major bumps we deliberately hold. Each entry must name why a newer major
+ * is not a same-turn bump (breaking native ABI / API rewrite).
+ */
+const NPM_MAJOR_HOLD = {
+  "better-sqlite3": "native ABI major; requires coordinated rebuild of host bundle",
+  sharp: "0.x major-equivalent; requires host native rebuild smoke",
+  "@napi-rs/keyring": "major 2 rewrite; host secret store migration needed",
+  zod: "major 4 rewrite across @collector/mcp and @collector/shared",
+  typescript: "toolchain major; bump via dedicated migration",
+  vitest: "major 4/5 runner rewrite; bump via dedicated migration",
+  mermaid: "major 12 breaking diagram API",
+  katex: "0.19 breaking CSS/API changes",
+  "@tanstack/react-table": "major 9 rewrite",
+  jsdom: "major 27+; test harness migration",
+  "@vitejs/plugin-react": "major 5+ tied to Vite 8",
+  vite: "major 8; app build migration",
+  "simple-icons": "major 16 glyph renames",
+  "@mermaid-js/layout-elk": "major 1 tied to mermaid 12",
+  "@testing-library/jest-dom": "major 8 matcher rewrite",
+  "@types/better-sqlite3": "tracks better-sqlite3 major hold",
+  "@types/node": "tracks Node major; product stays on Node 22 types",
+};
+
+/** Stable public targets + RSS discovery for live contract drift. */
 const TARGETS = {
-  youtubeVideoId: "jNQXAC9IVRw",
-  instagram: "https://www.instagram.com/p/ZTkkC21GfMw/",
-  pinterest: "https://www.pinterest.com/pin/2282832581478184/",
+  instagram: "https://www.instagram.com/p/CmUv48DLvxd/",
+  pinterestFeedRss: "https://www.pinterest.com/pinterest/feed.rss",
+  pinterestDeletedPin: "https://www.pinterest.com/pin/2282832581478184/",
   twitter: "https://x.com/jack/status/20",
   reddit:
     "https://www.reddit.com/r/test/comments/lb7sq3/the_ethiopian_calendar_is_75_years_behind_the/",
@@ -95,28 +122,40 @@ async function assertYtDlpNotBehindLatest(pinned, pinnedDate) {
   console.log(`yt-dlp pin ${pinned} is current vs GitHub latest ${latest}`);
 }
 
-function resolveBundledYtDlpBinary() {
-  const exe = process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp";
-  const bundled = join(ROOT, "packages/service/dist/host/bin", exe);
-  if (!existsSync(bundled)) {
-    return null;
+async function assertNodePinAgainstDist(pins) {
+  const pinned = pins.node.version;
+  const response = await fetch("https://nodejs.org/dist/index.json", {
+    headers: { "User-Agent": "collector-live-contracts" },
+  });
+  if (!response.ok) {
+    throw new Error(`nodejs.org dist index returned HTTP ${response.status}`);
   }
-  return bundled;
+  const releases = await response.json();
+  if (!Array.isArray(releases)) {
+    throw new Error("nodejs.org dist index is not an array");
+  }
+  const latest22 = releases.find(
+    (entry) =>
+      typeof entry?.version === "string" &&
+      entry.version.startsWith("v22.") &&
+      entry.lts,
+  );
+  if (!latest22) {
+    throw new Error("no LTS Node 22 release found in nodejs.org dist index");
+  }
+  const latest = latest22.version.replace(/^v/, "");
+  if (latest !== pinned) {
+    fail(
+      `node pin ${pinned} is behind latest Node 22 LTS ${latest}; bump scripts/host-toolchain-pins.json node.version + sha256`,
+    );
+    return;
+  }
+  console.log(`node pin ${pinned} matches latest Node 22 LTS`);
 }
 
-function runYtDlpProbe(binary, videoId) {
+function runCaptured(command, args) {
   return new Promise((resolve, reject) => {
-    const url = `https://www.youtube.com/watch?v=${videoId}`;
-    const args = [
-      "--skip-download",
-      `--js-runtimes`,
-      `node:${process.execPath}`,
-      "--no-playlist",
-      "--print",
-      "title",
-      url,
-    ];
-    const child = spawn(binary, args, {
+    const child = spawn(command, args, {
       cwd: ROOT,
       stdio: ["ignore", "pipe", "pipe"],
       env: process.env,
@@ -129,57 +168,138 @@ function runYtDlpProbe(binary, videoId) {
     child.stderr.on("data", (chunk) => {
       stderr += chunk.toString();
     });
-    const timer = setTimeout(() => {
-      child.kill("SIGTERM");
-      reject(new Error(`yt-dlp probe timed out after ${YT_DLP_PROBE_TIMEOUT_MS}ms`));
-    }, YT_DLP_PROBE_TIMEOUT_MS);
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
+    child.on("error", reject);
     child.on("close", (code) => {
-      clearTimeout(timer);
       resolve({ code: code ?? 1, stdout, stderr });
     });
   });
 }
 
-async function contractYtDlpProbe() {
-  const binary = resolveBundledYtDlpBinary();
-  if (binary === null) {
+/**
+ * Parse `npm outdated --json` rows. Fail on wanted > current (compatible drift).
+ * Fail on latest major for key host pins unless listed in NPM_MAJOR_HOLD.
+ */
+async function assertNpmPackagesFresh(pins) {
+  const result = await runCaptured("npm", ["outdated", "--json", "--long"]);
+  // npm outdated exits 1 when anything is outdated.
+  let rows = {};
+  if (result.stdout.trim().length > 0) {
+    try {
+      rows = JSON.parse(result.stdout);
+    } catch (error) {
+      fail(
+        `npm outdated --json returned non-JSON (exit ${result.code}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return;
+    }
+  }
+
+  /** @type {string[]} */
+  const compatibleDrift = [];
+  /** @type {string[]} */
+  const keyLatestDrift = [];
+
+  const keyHostNames = new Set([
+    "playwright",
+    "sharp",
+    "better-sqlite3",
+    "@napi-rs/keyring",
+    "@huggingface/transformers",
+    "ffmpeg-static",
+  ]);
+
+  for (const [name, info] of Object.entries(rows)) {
+    const current = String(info.current ?? "");
+    const wanted = String(info.wanted ?? "");
+    const latest = String(info.latest ?? "");
+    if (current && wanted && current !== wanted) {
+      compatibleDrift.push(`${name}: current=${current} wanted=${wanted}`);
+    }
+    if (
+      keyHostNames.has(name) &&
+      current &&
+      latest &&
+      current !== latest &&
+      !NPM_MAJOR_HOLD[name]
+    ) {
+      keyLatestDrift.push(`${name}: current=${current} latest=${latest}`);
+    }
+  }
+
+  if (compatibleDrift.length > 0) {
     fail(
-      "bundled yt-dlp missing (run npm run build --workspace @collector/service first)",
+      `npm compatible packages are behind wanted (run npm update / bump ranges):\n  - ${compatibleDrift.join("\n  - ")}`,
     );
-    return;
+  } else {
+    console.log("npm packages: no wanted>current drift");
   }
 
-  step(`yt-dlp probe (${TARGETS.youtubeVideoId})`);
-  let result;
-  try {
-    result = await runYtDlpProbe(binary, TARGETS.youtubeVideoId);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    warn(`yt-dlp probe error (soft): ${message}`);
-    return;
+  // Host pin versions must match latest unless held.
+  const pinChecks = [
+    ["playwright", pins.playwright.version],
+    ["sharp", pins.sharp.version],
+    ["better-sqlite3", pins.betterSqlite3.version],
+    ["@napi-rs/keyring", pins.napiRsKeyring.version],
+  ];
+  for (const [name, pinned] of pinChecks) {
+    const row = rows[name];
+    const latest = row ? String(row.latest ?? "") : "";
+    if (!latest) {
+      continue;
+    }
+    if (pinned === latest) {
+      console.log(`host pin ${name}@${pinned} matches npm latest`);
+      continue;
+    }
+    if (NPM_MAJOR_HOLD[name]) {
+      console.log(
+        `host pin ${name}@${pinned} behind latest ${latest} (held: ${NPM_MAJOR_HOLD[name]})`,
+      );
+      continue;
+    }
+    keyLatestDrift.push(`${name}: pin=${pinned} latest=${latest}`);
   }
 
+  if (keyLatestDrift.length > 0) {
+    fail(
+      `key host packages behind latest without an NPM_MAJOR_HOLD reason:\n  - ${keyLatestDrift.join("\n  - ")}`,
+    );
+  }
+}
+
+async function assertCargoLockFresh() {
+  const result = await runCaptured("cargo", [
+    "update",
+    "--dry-run",
+    "--manifest-path",
+    "src-tauri/Cargo.toml",
+  ]);
   const blob = `${result.stdout}\n${result.stderr}`;
-  if (/The page needs to be reloaded/i.test(blob)) {
+  const updates = [
+    ...blob.matchAll(/^\s*Updating\s+(\S+)\s+v(\S+)\s+->\s+v(\S+)/gm),
+  ].map((m) => `${m[1]} ${m[2]} -> ${m[3]}`);
+  if (updates.length > 0) {
     fail(
-      "yt-dlp reported stale player session / outdated binary (The page needs to be reloaded)",
+      `Cargo.lock behind latest compatible crates (run cargo update):\n  - ${updates.join("\n  - ")}`,
     );
     return;
   }
-
-  const title = result.stdout.trim();
-  if (result.code === 0 && title.length > 0) {
-    console.log(`yt-dlp title: ${title}`);
+  if (result.code !== 0) {
+    fail(
+      `cargo update --dry-run failed (exit ${result.code}); cannot confirm Cargo.lock freshness:\n${blob.trim()}`,
+    );
     return;
   }
+  console.log("Cargo.lock: latest compatible within Cargo.toml ranges");
+}
 
-  warn(
-    `yt-dlp probe soft-fail: exit=${result.code}, title=${JSON.stringify(title)}, stderr tail: ${result.stderr.trim().slice(-400)}`,
-  );
+/** @param {string} relPath */
+async function importFromServiceDist(relPath) {
+  const abs = join(ROOT, "packages/service/dist", relPath);
+  if (!existsSync(abs)) {
+    throw new Error(`missing built module ${relPath} (build @collector/service first)`);
+  }
+  return import(pathToFileURL(abs).href);
 }
 
 /**
@@ -195,15 +315,6 @@ function fetchWithTimeout(baseFetch, timeoutMs) {
         : undefined);
     return baseFetch(input, { ...init, signal });
   };
-}
-
-/** @param {string} relPath */
-async function importFromServiceDist(relPath) {
-  const abs = join(ROOT, "packages/service/dist", relPath);
-  if (!existsSync(abs)) {
-    throw new Error(`missing built module ${relPath} (build @collector/service first)`);
-  }
-  return import(pathToFileURL(abs).href);
 }
 
 function assertNonEmptyMetadata(label, ok, value, emptyCheck) {
@@ -230,24 +341,77 @@ async function contractInstagram() {
     "Instagram",
     result.ok,
     result.ok ? result.value : result,
-    (v) => !v.media || v.media.length === 0,
+    (v) => !v.media || v.media.length === 0 || !v.authorUsername,
   );
 }
 
+async function discoverLivePinterestPinIds(fetchImpl) {
+  const response = await fetchImpl(TARGETS.pinterestFeedRss, {
+    headers: {
+      "User-Agent":
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(`Pinterest RSS returned HTTP ${response.status}`);
+  }
+  const rss = await response.text();
+  const ids = [
+    ...new Set([...rss.matchAll(/\/pin\/(\d{8,24})\//g)].map((m) => m[1])),
+  ];
+  return ids.slice(0, 2);
+}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function contractPinterest() {
-  step("Pinterest metadata");
+  step("Pinterest metadata (live RSS pins + deleted 404 pin)");
   const { fetchPinterestPin } = await importFromServiceDist(
     "extract/pinterest/fetch.js",
   );
-  const result = await fetchPinterestPin(TARGETS.pinterest, {
-    fetchImpl: fetchWithTimeout(globalThis.fetch, FETCH_TIMEOUT_MS),
+  const timedFetch = fetchWithTimeout(globalThis.fetch, FETCH_TIMEOUT_MS);
+
+  let livePinIds;
+  try {
+    livePinIds = await discoverLivePinterestPinIds(timedFetch);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    fail(`Pinterest RSS pin discovery failed: ${message}`);
+    return;
+  }
+
+  if (livePinIds.length < 2) {
+    fail(
+      `Pinterest RSS yielded too few live pin IDs (${livePinIds.length}); cannot verify SSR shells`,
+    );
+    return;
+  }
+
+  for (const pinId of livePinIds) {
+    await pause(800);
+    const result = await fetchPinterestPin(
+      `https://www.pinterest.com/pin/${pinId}/`,
+      { fetchImpl: timedFetch },
+    );
+    assertNonEmptyMetadata(
+      `Pinterest (${pinId})`,
+      result.ok,
+      result.ok ? result.value : result,
+      (v) => !v.media || v.media.length === 0,
+    );
+  }
+
+  await pause(800);
+  const deletedResult = await fetchPinterestPin(TARGETS.pinterestDeletedPin, {
+    fetchImpl: timedFetch,
   });
-  assertNonEmptyMetadata(
-    "Pinterest",
-    result.ok,
-    result.ok ? result.value : result,
-    (v) => !v.media || v.media.length === 0,
-  );
+  if (deletedResult.ok || deletedResult.code !== "not_found") {
+    fail(
+      `Pinterest deleted pin expected not_found, got ${JSON.stringify(deletedResult)}`,
+    );
+    return;
+  }
+  console.log("Pinterest (deleted pin -> not_found): OK");
 }
 
 async function contractTwitter() {
@@ -279,9 +443,13 @@ async function contractReddit() {
     fetchImpl: fetchWithTimeout(globalThis.fetch, FETCH_TIMEOUT_MS),
   });
   if (!result.ok && result.code === "cookies_unavailable") {
-    warn(
-      `Reddit skipped (soft): ${result.message} — run locally with a browser session for full coverage`,
-    );
+    if (process.env.GITHUB_ACTIONS === "true") {
+      warn(
+        `Reddit skipped in headless GitHub Actions without browser cookies: ${result.message}`,
+      );
+      return;
+    }
+    fail(`Reddit failed locally without cookies: ${result.message}`);
     return;
   }
   assertNonEmptyMetadata(
@@ -298,27 +466,45 @@ async function contractReddit() {
   );
 }
 
+function resolveBundledYtDlpBinary() {
+  const exe = process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp";
+  const bundled = join(ROOT, "packages/service/dist/host/bin", exe);
+  if (!existsSync(bundled)) {
+    return null;
+  }
+  return bundled;
+}
+
 async function main() {
   if (process.env.COLLECTOR_SKIP_LIVE_CONTRACTS === "1") {
     console.log("SKIP: COLLECTOR_SKIP_LIVE_CONTRACTS=1");
     return;
   }
 
+  // Reddit (and other cookie readers) resolve browser cookies via yt-dlp;
+  // point at the bundled binary without probing YouTube.
   const bundledYtDlp = resolveBundledYtDlpBinary();
   if (bundledYtDlp !== null) {
     process.env.COLLECTOR_YT_DLP = bundledYtDlp;
   }
 
   const pins = loadHostToolchainPins();
+
   step("yt-dlp pin vs policy and GitHub latest");
   const { pinned, pinnedDate } = assertYtDlpPinFreshness(pins);
   await assertYtDlpNotBehindLatest(pinned, pinnedDate);
-  if (hardFailed) {
-    process.exitCode = 1;
-    return;
-  }
 
-  await contractYtDlpProbe();
+  step("Node 22 pin vs nodejs.org LTS");
+  await assertNodePinAgainstDist(pins);
+
+  step("npm package freshness (wanted + key host latest)");
+  await assertNpmPackagesFresh(pins);
+
+  step("Cargo.lock compatible freshness");
+  await assertCargoLockFresh();
+
+  // Always run own extractors even if freshness already failed — both signals
+  // must show in one run (stale dep ≠ silent skip of Pinterest/IG/X/Reddit).
   await contractInstagram();
   await contractPinterest();
   await contractTwitter();

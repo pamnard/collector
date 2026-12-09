@@ -26,11 +26,6 @@ export const ITEMS_PORT_KEYS = [
   "searchItems",
   "queryIndex",
   "hydrate",
-  "fetchDashboardIndexPage",
-  "listDashboardItemIds",
-  "subscribeDashboardLoad",
-  "streamDashboardItems",
-  "loadDashboardItems",
   "getItemById",
   "getAdjacentItems",
   "findSimilarItems",
@@ -74,8 +69,6 @@ export const FOLDERS_PORT_KEYS = [
 
 export const MEDIA_PORT_KEYS = [
   "listItemMedia",
-  "resolveItemThumbnailPath",
-  "resolveItemThumbnailPaths",
   "setItemCoverFromMedia",
   "attachMediaFiles",
   "replaceItemMedia",

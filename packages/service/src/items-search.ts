@@ -9,10 +9,7 @@ import {
   assertSearchItemsPage,
   type AdjacentItemsResult,
   type CreateItemInput,
-  type DashboardIndexPage,
-  type DashboardItemIdsResult,
   type DashboardItemSort,
-  type DashboardLoadHandlers,
   type GetItemResult,
   type IndexQueryResult,
   type NavFilter,
@@ -23,7 +20,6 @@ import {
   type SearchItemsResult,
   type SimilarItemHit,
   type FolderMoveSuggestion,
-  type Subscription,
   type UpdateItemInput,
   type WantedLinkResolveStatus,
   type WantedLinkSourcesResult,
@@ -46,12 +42,12 @@ import {
   queryDashboardIndexPage,
 } from "./dashboard-index-page.js";
 import { createItemsCrud } from "./items-crud.js";
-import { subscribeDashboardLoad as subscribeDashboardLoadImpl } from "./items-dashboard-subscribe.js";
 import type { ItemDerivedRefreshEnqueueInput } from "./jobs/handlers/item-derived-refresh.js";
 import type { ItemExtractAutoEnqueueInput } from "./jobs/handlers/item-extract-auto.js";
 
 export { DASHBOARD_PREFETCH_SIZE, SEARCH_PAGE_SIZE };
-export type { DashboardIndexPage, DashboardItemIdsResult, DashboardItemSort, SearchItemsResult };
+export type { DashboardItemSort, SearchItemsResult };
+export type { DashboardIndexPage } from "@collector/api";
 export {
   assertDashboardItemSort,
   queryDashboardIndexPage,
@@ -156,7 +152,6 @@ export interface ItemsSearchServiceDeps {
     payload: VaultPresentationChangedPayload,
   ) => void;
   createItemId?: () => string;
-  syncRepublishThrottleMs?: number;
   findSimilarItems: (
     itemId: string,
     limit: number,
@@ -203,31 +198,7 @@ export interface ItemsSearchService {
     ids: string[],
     options?: { signal?: AbortSignal },
   ): AsyncIterable<ItemFile>;
-  fetchDashboardIndexPage(
-    filter: NavFilter,
-    query: string | undefined,
-    page: { limit: number; offset: number },
-    sort?: DashboardItemSort,
-  ): Promise<DashboardIndexPage>;
-  listDashboardItemIds(
-    filter: NavFilter,
-    query?: string,
-    sort?: DashboardItemSort,
-  ): Promise<DashboardItemIdsResult>;
-  subscribeDashboardLoad(
-    filter: NavFilter,
-    query: string,
-    handlers: DashboardLoadHandlers,
-    signal?: AbortSignal,
-    sort?: DashboardItemSort,
-  ): Subscription;
-  streamDashboardItems(
-    itemIds: string[],
-    offset: number,
-    limit: number,
-    onItem: (item: ItemFile) => void,
-    signal?: AbortSignal,
-  ): Promise<void>;
+  /** Host-wire batch hydrate helper (UiSession / hydrateHostItems). */
   loadDashboardItems(
     itemIds: string[],
     offset: number,
@@ -274,7 +245,6 @@ export interface ItemsSearchService {
 export function createItemsSearchService(
   deps: ItemsSearchServiceDeps,
 ): ItemsSearchService {
-  const republishMs = deps.syncRepublishThrottleMs ?? 500;
   const newItemId = deps.createItemId ?? (() => crypto.randomUUID());
   const crud = createItemsCrud(deps, newItemId);
 
@@ -305,34 +275,24 @@ export function createItemsSearchService(
     return { items, total, offset: page.offset };
   };
 
-  const fetchDashboardIndexPage = async (
-    filter: NavFilter,
-    query = "",
-    page: { limit: number; offset: number },
-    sort?: DashboardItemSort,
-  ): Promise<DashboardIndexPage> => {
-    const { vault } = await deps.resolveActiveVault();
-    return queryDashboardIndexPage(
-      deps.getIndex(),
-      deps.buildSearchFtsQuery,
-      vault.id,
-      filter,
-      query,
-      page,
-      assertDashboardItemSort(sort),
-    );
-  };
-
   const queryIndex = async (
     filter: NavFilter,
     query: string | undefined,
     page: { limit: number; offset: number },
     sort?: DashboardItemSort,
   ): Promise<IndexQueryResult> => {
-    // Dashboard protocol sole entry (#367): start sync without subscribeDashboardLoad.
+    // Dashboard protocol sole entry (#367): kick sync via IndexPort status.
     const { vault, path } = await deps.resolveActiveVault();
     deps.kickoffVaultIndexSync(vault.id, path);
-    const result = await fetchDashboardIndexPage(filter, query, page, sort);
+    const result = await queryDashboardIndexPage(
+      deps.getIndex(),
+      deps.buildSearchFtsQuery,
+      vault.id,
+      filter,
+      query ?? "",
+      page,
+      assertDashboardItemSort(sort),
+    );
     return {
       ids: result.itemIds,
       stamps: result.stamps,
@@ -341,70 +301,18 @@ export function createItemsSearchService(
     };
   };
 
-  const listDashboardItemIds = async (
-    filter: NavFilter,
-    query = "",
-    sort?: DashboardItemSort,
-  ): Promise<DashboardItemIdsResult> => {
-    const page = await fetchDashboardIndexPage(
-      filter,
-      query,
-      {
-        limit: DASHBOARD_PREFETCH_SIZE,
-        offset: 0,
-      },
-      sort,
-    );
-    const { vault, path } = await deps.resolveActiveVault();
-    // Kick sync via durable job; status via IndexPort subscribe (#163 / #631).
-    deps.kickoffVaultIndexSync(vault.id, path);
-    return { itemIds: page.itemIds, totalCount: page.totalCount };
-  };
-
-  const streamDashboardItems = async (
-    itemIds: string[],
-    offset: number,
-    limit: number,
-    onItem: (item: ItemFile) => void,
-    signal?: AbortSignal,
-  ): Promise<void> => {
-    if (!itemIds.length || offset >= itemIds.length || limit <= 0) {
-      return;
-    }
-    if (signal?.aborted) {
-      return;
-    }
-
-    const { vault } = await deps.resolveActiveVault();
-    if (signal?.aborted) {
-      return;
-    }
-
-    const batchIds = itemIds.slice(offset, offset + limit);
-    const items = await deps.getIndex().listItemFilesByIds(vault.id, batchIds);
-
-    for (const item of items) {
-      if (signal?.aborted) {
-        return;
-      }
-      onItem(item);
-    }
-  };
-
   const loadDashboardItems = async (
     itemIds: string[],
     offset: number,
     limit = DASHBOARD_PREFETCH_SIZE,
   ): Promise<ItemFile[]> => {
-    if (!itemIds.length || offset >= itemIds.length) {
+    if (!itemIds.length || offset >= itemIds.length || limit <= 0) {
       return [];
     }
 
-    const items: ItemFile[] = [];
-    await streamDashboardItems(itemIds, offset, limit, (item) => {
-      items.push(item);
-    });
-    return items;
+    const { vault } = await deps.resolveActiveVault();
+    const batchIds = itemIds.slice(offset, offset + limit);
+    return deps.getIndex().listItemFilesByIds(vault.id, batchIds);
   };
 
   async function* hydrate(
@@ -431,19 +339,6 @@ export function createItemsSearchService(
     searchItems,
     queryIndex,
     hydrate,
-    fetchDashboardIndexPage,
-    listDashboardItemIds,
-    subscribeDashboardLoad: (filter, query, handlers, signal, sort) =>
-      subscribeDashboardLoadImpl(
-        deps,
-        republishMs,
-        filter,
-        query,
-        handlers,
-        signal,
-        sort,
-      ),
-    streamDashboardItems,
     loadDashboardItems,
     getItemById: crud.getItemById,
     getAdjacentItems: crud.getAdjacentItems,

@@ -1,10 +1,7 @@
 import type {
   AdjacentItemsResult,
   CreateItemInput,
-  DashboardIndexPage,
-  DashboardItemIdsResult,
   DashboardItemSort,
-  DashboardLoadHandlers,
   ExportItemPdfJobSnapshot,
   GetItemResult,
   ImportDroppedFilesInput,
@@ -15,23 +12,14 @@ import type {
   ItemsPort,
   NavFilter,
   SearchItemsResult,
-  Subscription,
   UpdateItemInput,
   WaitDerivedResult,
-} from "@collector/api";
-import {
-  DASHBOARD_PREFETCH_SIZE,
-  subscriptionFromTeardown,
 } from "@collector/api";
 import type { ItemFile } from "@collector/shared";
 import type { HostWireClient } from "@collector/service/wire";
 import { bytesToBase64 } from "../bytes-to-base64.js";
 import type { HostSessionCtx } from "../host-session-ctx.js";
 import { hydrateHostItems } from "./items-hydrate.js";
-import {
-  voidSubscribePublishResult,
-  withAbortBridge,
-} from "./subscribe-helpers.js";
 
 /** Thin query/search RPC wrappers. */
 function createItemsQueryMethods(
@@ -60,103 +48,6 @@ function createItemsQueryMethods(
         page,
         sort,
       }) as Promise<IndexQueryResult>,
-  };
-}
-
-/**
- * Dashboard index / load surfaces.
- * Hydrate + subscribe/stream keep local chunking and abort logic (#673).
- */
-function createItemsDashboardMethods(
-  transport: HostWireClient,
-): Pick<
-  ItemsPort,
-  | "hydrate"
-  | "fetchDashboardIndexPage"
-  | "listDashboardItemIds"
-  | "subscribeDashboardLoad"
-  | "streamDashboardItems"
-  | "loadDashboardItems"
-> {
-  return {
-    hydrate: (ids, options) => hydrateHostItems(transport, ids, options),
-    fetchDashboardIndexPage: (
-      filter: NavFilter,
-      query: string | undefined,
-      page: { limit: number; offset: number },
-      sort?: DashboardItemSort,
-    ): Promise<DashboardIndexPage> =>
-      transport.request("fetchDashboardIndexPage", {
-        filter,
-        query,
-        page,
-        sort,
-      }) as Promise<DashboardIndexPage>,
-    listDashboardItemIds: (
-      filter: NavFilter,
-      query?: string,
-      sort?: DashboardItemSort,
-    ): Promise<DashboardItemIdsResult> =>
-      transport.request("listDashboardItemIds", {
-        filter,
-        query,
-        sort,
-      }) as Promise<DashboardItemIdsResult>,
-    subscribeDashboardLoad(
-      filter: NavFilter,
-      query: string,
-      handlers: DashboardLoadHandlers,
-      signal?: AbortSignal,
-      sort?: DashboardItemSort,
-    ): Subscription {
-      const { signal: active, dispose } = withAbortBridge(signal);
-      voidSubscribePublishResult(
-        active,
-        () =>
-          transport.request("fetchDashboardIndexPage", {
-            filter,
-            query,
-            page: { limit: DASHBOARD_PREFETCH_SIZE, offset: 0 },
-            sort,
-          }) as Promise<DashboardIndexPage>,
-        (page) => {
-          handlers.onIndexPage(page);
-          handlers.onLoadComplete?.();
-        },
-        handlers,
-        "dashboard load",
-      );
-      return subscriptionFromTeardown(dispose);
-    },
-    streamDashboardItems: async (
-      itemIds: string[],
-      offset: number,
-      limit: number,
-      onItem: (item: ItemFile) => void,
-      signal?: AbortSignal,
-    ): Promise<void> => {
-      const items = (await transport.request("loadDashboardItems", {
-        itemIds,
-        offset,
-        limit,
-      })) as ItemFile[];
-      for (const item of items) {
-        if (signal?.aborted) {
-          return;
-        }
-        onItem(item);
-      }
-    },
-    loadDashboardItems: (
-      itemIds: string[],
-      offset: number,
-      limit?: number,
-    ): Promise<ItemFile[]> =>
-      transport.request("loadDashboardItems", {
-        itemIds,
-        offset,
-        limit,
-      }) as Promise<ItemFile[]>,
   };
 }
 
@@ -335,13 +226,13 @@ function createItemsWriteMethods(
 
 /**
  * Host items port: domain-grouped thin `transport.request` wrappers (#673).
- * Local logic lives only in hydrate / subscribe / stream helpers.
+ * Local logic lives only in `hydrateHostItems` (chunked `loadDashboardItems`).
  */
 export function createHostItemsPort(ctx: HostSessionCtx): ItemsPort {
   const { transport } = ctx;
   return {
     ...createItemsQueryMethods(transport),
-    ...createItemsDashboardMethods(transport),
+    hydrate: (ids, options) => hydrateHostItems(transport, ids, options),
     ...createItemsReadMethods(transport),
     ...createItemsWriteMethods(transport),
   };

@@ -10,23 +10,35 @@
     }
   },
   "node": {
-    "version": "22.22.3",
+    "version": "22.24.0",
     "sha256": {
-      "linux-x64.tar.xz": "2e5d13569282d016861fae7c8f935e741693c269101a5bebcf761a5376d1f99f",
-      "linux-arm64.tar.xz": "1c4a9933a5e45bc88f54f70b5f91232c127ec49f1a5989d23fb85824c7adf9b7",
-      "darwin-x64.tar.xz": "939beff36e3adf3f93c5a9078d559e53245b488d5d47c5faf9fa0f1d21ede54d",
-      "darwin-arm64.tar.xz": "753c1629e168cc788ccc46ab61e0b35549fce08c07f82fcd3bb0d41f7fb01e7b",
-      "win-x64.zip": "6c8d54f635feff4df76c2ca80f45332eb2ff57d25226edce36592e51a177ee33",
-      "win-arm64.zip": "00be129a09e8872cd52d3bb8bba12412c5733d2224123a482a2dca4a6fbf2586",
-      "headers.tar.gz": "723b896d68a288e9877ea929538494afe8b5808f6fedc3358d2ad77307d1b393"
+      "linux-x64.tar.xz": "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2",
+      "linux-arm64.tar.xz": "2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152",
+      "darwin-x64.tar.xz": "69056ebc84cffca68420333923a49f5add99040b42d3245d72d55f21b0f09322",
+      "darwin-arm64.tar.xz": "f9ae3f7a1f6b2824904a30a5c9bb0b9cd9ef0d8fbc1f1c9545adaa5bc8f071b8",
+      "win-x64.zip": "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366",
+      "win-arm64.zip": "05f458a6f16a9f035b1ee8e007416892b081fc3e3ce89f8f60feba99a8efae61",
+      "headers.tar.gz": "f4a0e9f27df462f6a72eadc685fc5088fe2824191cdc8a370e1c24c3144a8e12"
     }
   },
-  "betterSqlite3": { "version": "11.10.0" },
-  "sharp": { "version": "0.34.5" },
-  "napiRsKeyring": { "version": "1.3.0" },
-  "ffmpegStatic": { "version": "5.3.0" },
-  "playwright": { "version": "1.62.1" },
-  "onnxruntimeNode": { "version": "1.24.3" },
+  "betterSqlite3": {
+    "version": "11.10.0"
+  },
+  "sharp": {
+    "version": "0.34.5"
+  },
+  "napiRsKeyring": {
+    "version": "1.3.0"
+  },
+  "ffmpegStatic": {
+    "version": "5.3.0"
+  },
+  "playwright": {
+    "version": "1.65.2"
+  },
+  "onnxruntimeNode": {
+    "version": "1.24.3"
+  },
   "embeddingModel": {
     "id": "Xenova/paraphrase-multilingual-MiniLM-L12-v2",
     "revision": "2c4055b12046f11709e9df2c122e59ffbdc2f900"

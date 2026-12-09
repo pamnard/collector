@@ -19,8 +19,15 @@ export const WATCHER_WIRE_METHODS = [
 
 export type WatcherWireMethod = (typeof WATCHER_WIRE_METHODS)[number];
 
-/** Host-only UiSession wire methods (not MediaPort keys). */
+/**
+ * Host-only UiSession / hydrate wire methods (not MediaPort / ItemsPort keys).
+ * `loadDashboardItems` backs client batch hydrate (#666).
+ * Thumbnail path resolve stays on UiSession.thumbnails (#363).
+ */
 export const UI_SESSION_HOST_WIRE_METHODS = [
+  "loadDashboardItems",
+  "resolveItemThumbnailPath",
+  "resolveItemThumbnailPaths",
   "resolveItemHeroMedia",
 ] as const;
 

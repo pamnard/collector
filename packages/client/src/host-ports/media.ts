@@ -8,18 +8,12 @@ import { bytesToBase64 } from "../bytes-to-base64.js";
 import type { HostSessionCtx } from "../host-session-ctx.js";
 
 export function createHostMediaPort(ctx: HostSessionCtx): MediaPort {
-  const { transport, thumbnails } = ctx;
+  const { transport } = ctx;
   return {
     listItemMedia: async (itemId: string): Promise<MediaWithPath[]> =>
       transport.request("listItemMedia", {
         itemId,
       }) as Promise<MediaWithPath[]>,
-    resolveItemThumbnailPath: (item: ItemFile): Promise<string | null> =>
-      thumbnails.resolveItemThumbnailPath(item),
-    resolveItemThumbnailPaths: (
-      items: ItemFile[],
-    ): Promise<Map<string, string | null>> =>
-      thumbnails.resolveItemThumbnailPaths(items),
     setItemCoverFromMedia: async (
       itemId: string,
       mediaId: string,

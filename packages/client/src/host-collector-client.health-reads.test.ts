@@ -32,27 +32,28 @@ describe("CollectorHostServiceClient health/reads (#155 / #922)", () => {
     try {
       const client = await connectCollectorHostService(host.baseUrl, { dataDir });
       try {
-        let page = await client.items.fetchDashboardIndexPage("all", "", {
+        let page = await client.items.queryIndex("all", "", {
           limit: 60,
           offset: 0,
         });
         await vi.waitFor(async () => {
-          page = await client.items.fetchDashboardIndexPage("all", "", {
+          page = await client.items.queryIndex("all", "", {
             limit: 60,
             offset: 0,
           });
-          expect(page.totalCount).toBeGreaterThan(0);
+          expect(page.total).toBeGreaterThan(0);
         });
-        expect(page.itemIds.length).toBeGreaterThan(0);
+        expect(page.ids.length).toBeGreaterThan(0);
 
-        const ids = await client.items.listDashboardItemIds("all", "");
-        expect(ids.totalCount).toBe(page.totalCount);
-        expect(ids.itemIds.length).toBeGreaterThan(0);
-
-        const loaded = await client.items.loadDashboardItems(ids.itemIds, 0, 10);
+        const loaded: Awaited<
+          ReturnType<typeof client.items.getItemById>
+        >["item"][] = [];
+        for await (const item of client.items.hydrate(page.ids.slice(0, 10))) {
+          loaded.push(item);
+        }
         expect(loaded.length).toBeGreaterThan(0);
 
-        const firstId = ids.itemIds[0]!;
+        const firstId = page.ids[0]!;
         const byId = await client.items.getItemById(firstId);
         expect(byId.item.id).toBe(firstId);
 

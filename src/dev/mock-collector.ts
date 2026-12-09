@@ -1,15 +1,12 @@
 import type { FolderTreeNode, MediaWithPath, TagWithCount } from "@collector/core";
 import {
   buildCanonicalFrontmatter,
-  buildBacklinkReverseMap,
-  collectOutboundLinks,
   contentTypeFromFrontmatter,
   isItemIdSortKey,
   parseAndResolveTextLinks,
   textLinkResolveContextFromItems,
   parseDocumentMarkdown,
   parseKnownFrontmatter,
-  resolveItemThumbnailAbsolutePath,
   serializeDocumentMarkdown,
 } from "@collector/core";
 import type { ItemFile, VaultMeta } from "@collector/shared";
@@ -17,40 +14,12 @@ import type { DashboardItemSort, ItemHeroMedia } from "@collector/api";
 import type { NavFilter } from "../types/ui";
 import { isFolderFilter, isTagFilter } from "../types/ui";
 import type { UpdateItemInput } from "../types/item";
-import {
-  DEV_VAULT_FS_PREFIX,
-  DEV_VAULT_ITEM_MEDIA_PATH,
-  DEV_VAULT_SNAPSHOT_PATH,
-  type DevVaultSnapshot,
-} from "./dev-vault-types";
 import { mockStore } from "./mock-store";
 
 let warmedUp = false;
 
-/** Vault-relative path (e.g. `Inbox/note.md`) → browser URL under the dev fs mount. */
-function devVaultFsUrl(vaultRelativePath: string): string {
-  return `${DEV_VAULT_FS_PREFIX}/${vaultRelativePath.replace(/^\/+/, "")}`;
-}
-
-async function fetchDevVaultText(url: string): Promise<string | null> {
-  const response = await fetch(url);
-  if (response.status === 404) {
-    return null;
-  }
-  if (!response.ok) {
-    throw new Error(`Dev vault fetch failed (${response.status}): ${url}`);
-  }
-  return response.text();
-}
-
 export async function warmupCollector(): Promise<void> {
-  const response = await fetch(DEV_VAULT_SNAPSHOT_PATH);
-  if (response.ok) {
-    const snapshot = (await response.json()) as DevVaultSnapshot;
-    mockStore.loadVaultSnapshot(snapshot);
-  } else {
-    mockStore.resetToSynthetic();
-  }
+  mockStore.resetToSynthetic();
   warmedUp = true;
 }
 
@@ -135,21 +104,22 @@ function listFilteredDashboardIds(
     .map((item) => item.id);
 }
 
-export async function fetchDashboardIndexPage(
+/** Internal mock index page (feeds DevMock `queryIndex`). */
+export async function queryMockIndexPage(
   filter: NavFilter,
   query = "",
   page: { limit: number; offset: number },
   sort?: DashboardItemSort,
 ): Promise<{
-  itemIds: string[];
+  ids: string[];
   stamps: string[];
-  totalCount: number;
+  total: number;
   offset: number;
 }> {
   ensureWarmedUp();
   const allIds = listFilteredDashboardIds(filter, query, sort);
-  const itemIds = allIds.slice(page.offset, page.offset + page.limit);
-  const stamps = itemIds.map((id) => {
+  const ids = allIds.slice(page.offset, page.offset + page.limit);
+  const stamps = ids.map((id) => {
     const item = mockStore.getItemById(id);
     if (!item) {
       throw new Error(`Missing mock item for stamp: ${id}`);
@@ -157,45 +127,11 @@ export async function fetchDashboardIndexPage(
     return String(Date.parse(item.updated_at));
   });
   return {
-    itemIds,
+    ids,
     stamps,
-    totalCount: allIds.length,
+    total: allIds.length,
     offset: page.offset,
   };
-}
-
-export async function listDashboardItemIds(
-  filter: NavFilter,
-  query = "",
-  sort?: DashboardItemSort,
-): Promise<string[]> {
-  ensureWarmedUp();
-  return listFilteredDashboardIds(filter, query, sort);
-}
-
-export async function streamDashboardItems(
-  itemIds: string[],
-  offset: number,
-  limit: number,
-  onItem: (item: ItemFile) => void,
-  signal?: AbortSignal,
-): Promise<void> {
-  ensureWarmedUp();
-  if (!itemIds.length || offset >= itemIds.length || limit <= 0) {
-    return;
-  }
-
-  const batchIds = itemIds.slice(offset, offset + limit);
-  const byId = new Map(mockStore.getItems().map((item) => [item.id, item]));
-  for (const id of batchIds) {
-    if (signal?.aborted) {
-      return;
-    }
-    const item = byId.get(id);
-    if (item) {
-      onItem(item);
-    }
-  }
 }
 
 export async function loadDashboardItems(
@@ -238,14 +174,7 @@ export async function getItemById(
   if (!item) {
     throw new Error(`Item not found: ${itemId}`);
   }
-
-  if (!mockStore.isDiskVault()) {
-    return { item, content: null };
-  }
-
-  const raw = await fetchDevVaultText(devVaultFsUrl(itemId));
-  const content = raw === null ? null : parseDocumentMarkdown(raw).body;
-  return { item, content };
+  return { item, content: null };
 }
 
 export async function resolveContentTextLinks(
@@ -266,38 +195,12 @@ export async function listItemOutboundLinks(itemId: string) {
   if (!item) {
     throw new Error(`Item not found: ${itemId}`);
   }
-  if (!mockStore.isDiskVault()) {
-    return [];
-  }
-  const raw = await fetchDevVaultText(devVaultFsUrl(itemId));
-  if (raw === null) {
-    throw new Error(`Item not found: ${itemId}`);
-  }
-  const body = parseDocumentMarkdown(raw).body;
-  const items = mockStore.getItems();
-  return collectOutboundLinks(itemId, body, items);
+  return [];
 }
 
-export async function listItemBacklinks(itemId: string) {
+export async function listItemBacklinks(_itemId: string) {
   ensureWarmedUp();
-  const items = mockStore.getItems();
-  if (!mockStore.isDiskVault()) {
-    return [];
-  }
-  const sources: Array<{ id: string; title: string; body: string }> = [];
-  for (const item of items) {
-    const raw = await fetchDevVaultText(devVaultFsUrl(item.id));
-    if (raw === null) {
-      continue;
-    }
-    sources.push({
-      id: item.id,
-      title: item.title,
-      body: parseDocumentMarkdown(raw).body,
-    });
-  }
-  const reverse = buildBacklinkReverseMap(items, sources);
-  return reverse.get(itemId) ?? [];
+  return [];
 }
 
 export async function getAdjacentItems(itemId: string): Promise<{
@@ -343,14 +246,6 @@ export async function getItemSource(itemId: string): Promise<string> {
     throw new Error(`Item not found: ${itemId}`);
   }
 
-  if (mockStore.isDiskVault()) {
-    const raw = await fetchDevVaultText(devVaultFsUrl(itemId));
-    if (raw === null) {
-      throw new Error(`Item not found: ${itemId}`);
-    }
-    return raw;
-  }
-
   const frontmatter = buildCanonicalFrontmatter({
     title: item.title,
     description: item.description,
@@ -378,11 +273,6 @@ export async function updateItemSource(
   if (!existing) {
     throw new Error(`Item not found: ${itemId}`);
   }
-  if (mockStore.isDiskVault()) {
-    throw new Error(
-      "Updating item source is not supported in the web mock vault",
-    );
-  }
 
   const parsed = parseDocumentMarkdown(rawMarkdown);
   const known = parseKnownFrontmatter(parsed.frontmatter);
@@ -395,35 +285,15 @@ export async function updateItemSource(
   });
 }
 
-export async function listItemMedia(itemId: string): Promise<MediaWithPath[]> {
+export async function listItemMedia(_itemId: string): Promise<MediaWithPath[]> {
   ensureWarmedUp();
-  if (!mockStore.isDiskVault()) {
-    return [];
-  }
-
-  const url = `${DEV_VAULT_ITEM_MEDIA_PATH}?itemId=${encodeURIComponent(itemId)}`;
-  const response = await fetch(url);
-  if (response.status === 404) {
-    return [];
-  }
-  if (!response.ok) {
-    throw new Error(`Dev vault item media failed (${response.status}): ${url}`);
-  }
-  return (await response.json()) as MediaWithPath[];
+  return [];
 }
 
 export async function resolveItemThumbnailPath(
   item: ItemFile,
 ): Promise<string | null> {
   ensureWarmedUp();
-
-  if (mockStore.isDiskVault()) {
-    const resolved = mockStore.getThumbnailUrl(item.id);
-    if (resolved !== undefined) {
-      return resolved;
-    }
-  }
-
   if (!item.thumbnail) {
     return null;
   }
@@ -437,58 +307,14 @@ export async function resolveItemThumbnailPath(
   if (item.thumbnail.startsWith("/")) {
     return item.thumbnail;
   }
-  if (mockStore.isDiskVault()) {
-    const relativePath = resolveItemThumbnailAbsolutePath("", item.id, item.thumbnail);
-    return relativePath ? devVaultFsUrl(relativePath) : null;
-  }
   return null;
 }
 
-/** Gallery image → gallery video → cover URL (DevMock disk vault). */
+/** Synthetic DevMock has no on-disk gallery; hero media is always null. */
 export async function resolveItemHeroMedia(
-  item: ItemFile,
+  _item: ItemFile,
 ): Promise<ItemHeroMedia | null> {
   ensureWarmedUp();
-  if (!mockStore.isDiskVault()) {
-    return null;
-  }
-
-  const media = await listItemMedia(item.id);
-  const byPath = (a: { absolute_path: string }, b: { absolute_path: string }) =>
-    a.absolute_path.localeCompare(b.absolute_path);
-
-  const images = media
-    .filter((entry) => entry.media_type === "image")
-    .sort(byPath);
-  if (images[0]) {
-    return {
-      kind: "image",
-      filePath: images[0].absolute_path,
-      displayPath: images[0].absolute_path,
-    };
-  }
-
-  const videos = media
-    .filter((entry) => entry.media_type === "video")
-    .sort(byPath);
-  if (videos[0]) {
-    const coverUrl = mockStore.getThumbnailUrl(item.id) ?? null;
-    return {
-      kind: "video",
-      filePath: videos[0].absolute_path,
-      displayPath: coverUrl,
-    };
-  }
-
-  const coverUrl = mockStore.getThumbnailUrl(item.id) ?? null;
-  if (coverUrl) {
-    return {
-      kind: "image",
-      filePath: coverUrl,
-      displayPath: coverUrl,
-    };
-  }
-
   return null;
 }
 

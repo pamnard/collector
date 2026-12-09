@@ -18,7 +18,6 @@ export {
   DASHBOARD_PREFETCH_SIZE,
   SEARCH_PAGE_SIZE,
   type DashboardIndexPage,
-  type DashboardItemIdsResult,
   type ItemsIndexPort,
   type ItemsSearchService,
   type ItemsSearchServiceDeps,

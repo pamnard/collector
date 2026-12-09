@@ -5,11 +5,8 @@
 import type { AttachMediaFileInput, BinaryPayload } from "./domain.js";
 import type { CollectorApiError } from "./errors.js";
 import type {
-  DashboardItemIdsResult,
-  DashboardLoadHandlers,
   FoldersPort,
   IndexPort,
-  ItemsPort,
   JobsPort,
   ServiceSubscribeHandlers,
   SettingsPort,
@@ -48,9 +45,6 @@ type _SubscribeJobs = Expect<
 type _SubscribeSettings = Expect<
   Equal<ReturnType<SettingsPort["subscribeAppSettings"]>, Subscription>
 >;
-type _SubscribeDashboard = Expect<
-  Equal<ReturnType<ItemsPort["subscribeDashboardLoad"]>, Subscription>
->;
 
 type OnErrorParam = NonNullable<ServiceSubscribeHandlers["onError"]> extends (
   scope: string,
@@ -60,20 +54,6 @@ type OnErrorParam = NonNullable<ServiceSubscribeHandlers["onError"]> extends (
   : never;
 
 type _OnErrorIsApiError = Expect<Equal<OnErrorParam, CollectorApiError>>;
-
-type DashboardOnErrorParam = NonNullable<
-  DashboardLoadHandlers["onError"]
-> extends (scope: string, error: infer E) => void
-  ? E
-  : never;
-
-type _DashboardOnErrorIsApiError = Expect<
-  Equal<DashboardOnErrorParam, CollectorApiError>
->;
-
-type _NoIndexSyncOnDashboardIds = Expect<
-  "indexSync" extends keyof DashboardItemIdsResult ? false : true
->;
 
 type _Helpers = Expect<
   Equal<ReturnType<typeof subscriptionFromTeardown>, Subscription> &
@@ -89,10 +69,7 @@ type _Asserts = [
   _SubscribeDerivedCatchUp,
   _SubscribeJobs,
   _SubscribeSettings,
-  _SubscribeDashboard,
   _OnErrorIsApiError,
-  _DashboardOnErrorIsApiError,
-  _NoIndexSyncOnDashboardIds,
   _Helpers,
 ];
 

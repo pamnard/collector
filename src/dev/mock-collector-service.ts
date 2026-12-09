@@ -24,10 +24,7 @@ import type {
 } from "@collector/api";
 import {
   asCollectorApiError,
-  DASHBOARD_PREFETCH_SIZE,
   subscriptionFromTeardown,
-  type DashboardIndexPage,
-  type DashboardItemIdsResult,
   type DashboardItemSort,
   type IndexQueryResult,
   type DerivedCatchUpStatus,
@@ -139,28 +136,13 @@ function getDerivedCatchUpStatus(): DerivedCatchUpStatus {
   return derivedCatchUpStatusStore.get();
 }
 
-async function fetchDashboardIndexPage(
-  filter: UiNavFilter,
-  query = "",
-  page: { limit: number; offset: number },
-  sort?: DashboardItemSort,
-): Promise<DashboardIndexPage> {
-  return mockCollector.fetchDashboardIndexPage(filter, query, page, sort);
-}
-
 async function queryIndex(
   filter: UiNavFilter,
   query: string | undefined,
   page: { limit: number; offset: number },
   sort?: DashboardItemSort,
 ): Promise<IndexQueryResult> {
-  const result = await fetchDashboardIndexPage(filter, query ?? "", page, sort);
-  return {
-    ids: result.itemIds,
-    stamps: result.stamps,
-    total: result.totalCount,
-    offset: result.offset,
-  };
+  return mockCollector.queryMockIndexPage(filter, query ?? "", page, sort);
 }
 
 async function* hydrate(
@@ -177,75 +159,6 @@ async function* hydrate(
     }
     yield item;
   }
-}
-
-async function listDashboardItemIds(
-  filter: UiNavFilter,
-  query = "",
-  sort?: DashboardItemSort,
-): Promise<DashboardItemIdsResult> {
-  const page = await fetchDashboardIndexPage(
-    filter,
-    query,
-    {
-      limit: DASHBOARD_PREFETCH_SIZE,
-      offset: 0,
-    },
-    sort,
-  );
-  return {
-    itemIds: page.itemIds,
-    totalCount: page.totalCount,
-  };
-}
-
-function subscribeDashboardLoad(
-  filter: UiNavFilter,
-  query: string,
-  handlers: {
-    onIndexPage: (page: DashboardIndexPage) => void;
-    getLoadedIdCount?: () => number;
-    onLoadComplete?: () => void;
-    onError?: (scope: string, error: CollectorApiError) => void;
-  },
-  signal?: AbortSignal,
-  sort?: DashboardItemSort,
-): Subscription {
-  const controller = new AbortController();
-  if (signal) {
-    if (signal.aborted) {
-      controller.abort();
-    } else {
-      signal.addEventListener("abort", () => controller.abort(), { once: true });
-    }
-  }
-  const active = controller.signal;
-  void (async () => {
-    try {
-      if (active.aborted) {
-        return;
-      }
-      const page = await mockCollector.fetchDashboardIndexPage(
-        filter,
-        query,
-        {
-          limit: DASHBOARD_PREFETCH_SIZE,
-          offset: 0,
-        },
-        sort,
-      );
-      if (active.aborted) {
-        return;
-      }
-      handlers.onIndexPage(page);
-      handlers.onLoadComplete?.();
-    } catch (error: unknown) {
-      if (!active.aborted) {
-        handlers.onError?.("dashboard load", asCollectorApiError(error));
-      }
-    }
-  })();
-  return subscriptionFromTeardown(() => controller.abort());
 }
 
 function subscribeTags(
@@ -310,16 +223,6 @@ function subscribeFolderTree(
   return subscriptionFromTeardown(() => controller.abort());
 }
 
-async function resolveItemThumbnailPaths(
-  items: ItemFile[],
-): Promise<Map<string, string | null>> {
-  const resolved = new Map<string, string | null>();
-  for (const item of items) {
-    resolved.set(item.id, await mockCollector.resolveItemThumbnailPath(item));
-  }
-  return resolved;
-}
-
 /** Domain ports for web DevMock / unit tests (#332). */
 export function createDevMockCollectorService(): CollectorService {
   return {
@@ -334,20 +237,6 @@ export function createDevMockCollectorService(): CollectorService {
       queryIndex: (filter, query, page, sort) =>
         queryIndex(asUiNavFilter(filter), query, page, sort),
       hydrate,
-      fetchDashboardIndexPage: (filter, query, page, sort) =>
-        fetchDashboardIndexPage(asUiNavFilter(filter), query, page, sort),
-      listDashboardItemIds: (filter, query, sort) =>
-        listDashboardItemIds(asUiNavFilter(filter), query, sort),
-      subscribeDashboardLoad: (filter, query, handlers, signal, sort) =>
-        subscribeDashboardLoad(
-          asUiNavFilter(filter),
-          query,
-          handlers,
-          signal,
-          sort,
-        ),
-      streamDashboardItems: mockCollector.streamDashboardItems,
-      loadDashboardItems: mockCollector.loadDashboardItems,
       getItemById: mockCollector.getItemById,
       getAdjacentItems: mockCollector.getAdjacentItems,
       findSimilarItems: async (_itemId: string, _limit: number) => [],
@@ -403,8 +292,6 @@ export function createDevMockCollectorService(): CollectorService {
     },
     media: {
       listItemMedia: mockCollector.listItemMedia,
-      resolveItemThumbnailPath: mockCollector.resolveItemThumbnailPath,
-      resolveItemThumbnailPaths,
       setItemCoverFromMedia: async (_itemId: string, _mediaId: string) =>
         refuseUnsupported() as Promise<ItemFile>,
       attachMediaFiles: async (

@@ -95,11 +95,18 @@ describe("domain port→wire map (#366)", () => {
       "ensureDashboardSnapshot",
       "persistDashboardSnapshot",
       "clearDashboardSnapshot",
+    ] as const) {
+      expect(CLIENT_ORCHESTRATED_PORT_METHODS).not.toContain(method);
+      expect(HOST_WIRE_PORT_METHODS).toContain(method);
+    }
+    for (const method of [
+      "loadDashboardItems",
       "resolveItemThumbnailPath",
       "resolveItemThumbnailPaths",
     ] as const) {
       expect(CLIENT_ORCHESTRATED_PORT_METHODS).not.toContain(method);
-      expect(HOST_WIRE_PORT_METHODS).toContain(method);
+      expect(HOST_WIRE_PORT_METHODS).not.toContain(method);
+      expect(Object.values(DOMAIN_WIRE_METHODS)).toContain(method);
     }
   });
 });

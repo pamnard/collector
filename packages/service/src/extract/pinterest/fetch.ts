@@ -13,7 +13,11 @@ import {
   type PinterestHttpClient,
 } from "./http.js";
 import { parseJsonObject } from "../json-unknown.js";
-import { parsePinFromHtml, parsePinResourceData, toFetchSuccess } from "./parse-pin.js";
+import {
+  parsePinHtml,
+  parsePinResourceData,
+  toFetchSuccess,
+} from "./parse-pin.js";
 import type {
   FetchPinterestPinOptions,
   PinterestFetchErrorCode,
@@ -150,14 +154,21 @@ async function extractFromHtml(
     };
   }
 
-  const parsed = parsePinFromHtml(response.text, pinId);
-  if (!parsed) {
+  const parsed = parsePinHtml(response.text, pinId);
+  if (parsed.kind === "not_found") {
+    return {
+      kind: "fail",
+      code: "not_found",
+      message: "Pinterest returned 404 for pin in SSR state",
+    };
+  }
+  if (parsed.kind === "miss") {
     return {
       kind: "empty",
       hint: looksLikeLoginWall(response.text) ? "login_wall" : "no_media",
     };
   }
-  return { kind: "success", value: toFetchSuccess(parsed, sourceUrl) };
+  return { kind: "success", value: toFetchSuccess(parsed.fields, sourceUrl) };
 }
 
 async function extractFromPinResource(
@@ -301,7 +312,7 @@ export async function fetchPinterestPin(
       return { ok: true, value: result.value };
     }
     if (result.kind === "fail") {
-      if (result.code === "rate_limited") {
+      if (result.code === "rate_limited" || result.code === "not_found") {
         return { ok: false, code: result.code, message: result.message };
       }
       failures.push({ code: result.code, message: result.message });

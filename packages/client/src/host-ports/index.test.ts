@@ -278,7 +278,10 @@ describe("createHostIndexPort (#767 / #888)", () => {
           seen.push(status);
         });
 
-        await service.items.listDashboardItemIds("all");
+        await service.items.queryIndex("all", undefined, {
+          limit: 60,
+          offset: 0,
+        });
 
         await vi.waitFor(
           () => {
