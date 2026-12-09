@@ -21,6 +21,7 @@ import {
   useAlerts,
   useDismissAlertsOnUnmount,
 } from "../components/alerts/AlertBusProvider";
+import { rememberTitles } from "../lib/item-known-preview";
 import { Button } from "../components/ui/button";
 import {
   Empty,
@@ -260,6 +261,12 @@ function WantedTargetsTab() {
           },
           { limit: SOURCES_PAGE_SIZE, offset },
         );
+      rememberTitles(
+        result.rows.map((source) => ({
+          id: source.itemId,
+          title: source.title,
+        })),
+      );
       setSourcesByKey((prev) => {
         const existing = prev[key];
         const priorRows =
@@ -557,6 +564,9 @@ function BrokenSourcesTab() {
           { key: "broken_count", dir: "desc" },
         );
       setTotal(result.total);
+      rememberTitles(
+        result.rows.map((row) => ({ id: row.itemId, title: row.title })),
+      );
       setRows(result.rows);
       setParentsFailed(false);
       alerts.dismiss(BROKEN_OUTGOING_ERROR_ID);

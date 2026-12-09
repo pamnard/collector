@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { ItemFile } from "@collector/shared";
 import type { ItemDetailMode } from "../../components/layout/item-chrome";
+import { knownItemById } from "../../lib/item-known-preview";
 import type { ItemFormValues } from "../../types/item";
 
 /** Drop form/source session so a new item identity never inherits edit mode. */
@@ -15,7 +16,7 @@ export function resetItemDetailEditSession(options: {
 }
 
 /**
- * On item id change: clear item stub + edit session + form/tags.
+ * On item id change: seed item from known preview (or null), clear edit session.
  * Same id (e.g. vaultRevision refresh): no-op for edit session.
  */
 export function applyItemDetailIdentityChange(options: {
@@ -32,7 +33,7 @@ export function applyItemDetailIdentityChange(options: {
   if (options.previousId === options.nextId) {
     return false;
   }
-  options.setItem(null);
+  options.setItem(knownItemById(options.nextId));
   options.setContent(null);
   options.setFormValues(null);
   options.setItemTagNames([]);

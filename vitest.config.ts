@@ -32,6 +32,7 @@ export default defineConfig({
       "src/hooks/item-leaving-after-delete.test.ts",
       "src/hooks/item-detail/item-detail-load.test.ts",
       "src/hooks/item-detail/reset-item-detail-edit-session.test.ts",
+      "src/components/layout/item-chrome/map-domain-to-actions.test.ts",
       // Vitest suites only (node:test files stay on `node --test` / orphan-guard).
       "src/services/collector-client.test.ts",
       "src/services/mcp-setup.test.ts",

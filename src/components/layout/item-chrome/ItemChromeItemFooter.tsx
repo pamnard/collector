@@ -7,13 +7,12 @@ import { useItemBacklinks } from "../../../hooks/useItemBacklinks";
 import { useItemOutboundLinks } from "../../../hooks/useItemOutboundLinks";
 import { useRelatedSemanticTeasers } from "../../../hooks/useRelatedSemanticTeasers";
 import { useShell } from "../AppLayout";
-import {
-  useItemChromeAdjacent,
-  useItemChromeItem,
-} from "./item-chrome-context";
+import { useItemChromeAdjacent, useItemChromeItem } from "./item-chrome-context";
 
 /**
  * Bottom item chrome: related/outgoing/backlinks tabs + adjacent nav.
+ * Footer fetches start from routeItemId (via useItemChromeItem stub) in
+ * parallel with getItemById — not gated on domain.ready.
  * `mt-auto` keeps the stack at the card bottom (links stick to adjacent).
  */
 export function ItemChromeItemFooter() {
@@ -22,8 +21,7 @@ export function ItemChromeItemFooter() {
   const { vaultRevision } = useShell();
   const onItemRoute = pathname.startsWith("/item/");
   const itemAdjacent = useItemChromeAdjacent();
-  const chromeItem = useItemChromeItem();
-  const itemRef = onItemRoute ? chromeItem : null;
+  const itemRef = useItemChromeItem();
   const { teasers: relatedTeasers, ready: relatedReady } =
     useRelatedSemanticTeasers(itemRef, vaultRevision);
   const backlinks = useItemBacklinks(itemRef, vaultRevision);
@@ -36,6 +34,7 @@ export function ItemChromeItemFooter() {
     itemAdjacent !== null &&
     Boolean(itemAdjacent.prev || itemAdjacent.next);
 
+  // Wait until all three loads settle so Tabs don't mount then jump (#410).
   const linksSettled =
     relatedReady && backlinks !== null && outbound !== null;
   const showLinksPanel =

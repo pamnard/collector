@@ -36,12 +36,7 @@ const iconBtn = "border-transparent";
 
 export function ItemHeaderActions({ actions }: ItemHeaderActionsProps) {
   if (!actions) {
-    return (
-      <div
-        className="h-8 w-32 shrink-0 animate-pulse rounded-lg bg-secondary dark:bg-neutral-700"
-        aria-hidden
-      />
-    );
+    return null;
   }
 
   const {

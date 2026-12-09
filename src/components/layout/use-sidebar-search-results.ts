@@ -14,6 +14,7 @@ import {
   nextSidebarSearchPage,
   sidebarSearchHasMore,
 } from "../../lib/sidebar-search-page";
+import { rememberItems } from "../../lib/item-known-preview";
 import { getCollectorService } from "../../services/collector-client";
 
 export type UseSidebarSearchResultsInput = {
@@ -98,6 +99,7 @@ export function useSidebarSearchResults({
         if (controller.signal.aborted) {
           return;
         }
+        rememberItems(page.items);
         setResults(page.items);
         setLoadedIdCount(page.fetchedIdCount);
         setTotalCount(page.totalCount);
@@ -144,6 +146,7 @@ export function useSidebarSearchResults({
         if (controller.signal.aborted) {
           return;
         }
+        rememberItems(page.items);
         setResults(page.items);
         setLoadedIdCount(page.fetchedIdCount);
         setTotalCount(page.totalCount);
@@ -193,6 +196,7 @@ export function useSidebarSearchResults({
         if (controller.signal.aborted) {
           return;
         }
+        rememberItems(page.items);
         setResults((previous) => [...previous, ...page.items]);
         setLoadedIdCount((count) => count + page.fetchedIdCount);
         setTotalCount(page.totalCount);

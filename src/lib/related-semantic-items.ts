@@ -1,6 +1,7 @@
 import type { SimilarItemHit } from "@collector/api";
 import type { ItemFile } from "@collector/shared";
 import { collectHydratedItems } from "./dashboard-display";
+import { rememberItems } from "./item-known-preview";
 import {
   RELATED_PANEL_SIZE,
   relatedTeaserFromItem,
@@ -73,6 +74,7 @@ export async function loadRelatedSemanticTeasers(options: {
     }
     ordered.push(item);
   }
+  rememberItems(ordered);
 
   const paths = await options.resolveThumbnailPaths(ordered);
   if (options.signal?.aborted) {

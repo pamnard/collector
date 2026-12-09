@@ -2,12 +2,10 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Outlet, Route, Routes } from "react-router-dom";
 import { AppSettingsProvider } from "./context/AppSettingsContext";
 import { AppLayout } from "./components/layout/AppLayout";
+import { ItemDetailPage } from "./pages/ItemDetailPage";
 
 const DashboardPage = lazy(() =>
   import("./pages/DashboardPage").then((m) => ({ default: m.DashboardPage })),
-);
-const ItemDetailPage = lazy(() =>
-  import("./pages/ItemDetailPage").then((m) => ({ default: m.ItemDetailPage })),
 );
 const SettingsPage = lazy(() =>
   import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })),

@@ -1,6 +1,7 @@
 import type { ItemFile } from "@collector/shared";
 import { toFormValues } from "../../components/items/item-detail-form";
 import type { ItemFormValues } from "../../types/item";
+import { rememberItems } from "../../lib/item-known-preview";
 import { getCollectorService } from "../../services/collector-client";
 import type { Dispatch, SetStateAction } from "react";
 
@@ -36,6 +37,7 @@ export async function reloadItemDetail(options: {
   }
 
   // Paint body first; keep prior tags so isFormDirty is not false-positive empty.
+  rememberItems([loadedItem]);
   options.setItem(loadedItem);
   options.setContent(loadedContent);
   options.setFormValues((prev) =>

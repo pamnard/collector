@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { MediaWithPath } from "@collector/core";
 import {
@@ -47,7 +47,9 @@ export function ItemDetailPage() {
   const { vaultRevision } = useShell();
   const detail = useItemDetail();
   const {
+    id,
     item,
+    knownTitle,
     content,
     formValues,
     setFormValues,
@@ -66,6 +68,11 @@ export function ItemDetailPage() {
     handleItemUpdated,
   } = detail;
 
+  // Warm markdown chunk in parallel with getItemById (not after content).
+  useEffect(() => {
+    void import("../components/content/MarkdownContent");
+  }, []);
+
   const {
     deleteConfirmOpen,
     setDeleteConfirmOpen,
@@ -79,7 +86,9 @@ export function ItemDetailPage() {
     importBusy,
     confirmImport,
   } = useItemDetailChrome({
+    itemId: id ?? "",
     item,
+    formReady: item !== null && formValues !== null,
     error,
     mode,
     isSaving,
@@ -248,7 +257,7 @@ export function ItemDetailPage() {
         />
       ) : null}
 
-      {item && (
+      {error ? null : item ? (
         <MediaOverlayProvider openImage={openImageSrc}>
           <article className="grid grid-cols-1 gap-6 @[1100px]:grid-cols-12 @[1100px]:items-start @[1100px]:gap-8">
           {mode === "view" ? (
@@ -295,7 +304,19 @@ export function ItemDetailPage() {
           )}
           </article>
         </MediaOverlayProvider>
-      )}
+      ) : !error && knownTitle !== null ? (
+        <article className="grid grid-cols-1 gap-6 @[1100px]:grid-cols-12 @[1100px]:items-start @[1100px]:gap-8">
+          <div className="flex min-w-0 flex-col gap-6 @[1100px]:col-span-9">
+            <header className="min-w-0">
+              <div className="mx-auto w-full max-w-[900px]">
+                <h1 className="text-3xl font-bold tracking-tight leading-normal">
+                  {knownTitle.trim() || "Без названия"}
+                </h1>
+              </div>
+            </header>
+          </div>
+        </article>
+      ) : null}
 
       {mediaPlayerSession && (
         <MediaPlayerOverlay

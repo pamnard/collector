@@ -1,22 +1,26 @@
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
+  clearItemKnownPreview,
+  rememberTitles,
+} from "../../../lib/item-known-preview";
+import {
+  domainForRoute,
   mapDomainToActions,
   mapDomainToBreadcrumbs,
-} from "./map-domain-to-actions.ts";
-import type { ItemChromeDomain } from "./types.ts";
+} from "./map-domain-to-actions";
+import type { ItemChromeDomain } from "./types";
 
 function domain(
   overrides: Partial<ItemChromeDomain> = {},
 ): ItemChromeDomain {
   return {
+    itemId: "inbox/a.md",
     status: "ready",
-    item: { id: "a", title: "Title", folder_path: "inbox" },
+    item: { id: "inbox/a.md", title: "Title", folder_path: "inbox" },
+    formReady: true,
     mode: "view",
-    idCopyFeedback: null,
     isSaving: false,
     isDeleting: false,
-    onCopyId: () => {},
     onView: () => {},
     onForm: () => {},
     onSource: () => {},
@@ -33,148 +37,125 @@ function domain(
 }
 
 describe("mapDomainToBreadcrumbs", () => {
-  it("returns null when domain is cleared", () => {
-    assert.equal(mapDomainToBreadcrumbs(null), null);
+  beforeEach(() => {
+    clearItemKnownPreview();
   });
 
-  it("maps loading status to loading breadcrumbs", () => {
-    assert.deepEqual(mapDomainToBreadcrumbs(domain({ status: "loading", item: null })), {
-      status: "loading",
+  it("returns null off item route", () => {
+    expect(
+      mapDomainToBreadcrumbs({
+        domain: null,
+        routeItemId: null,
+        onCopyRouteId: () => {},
+        idCopyFeedback: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("shows folder from route id immediately while title may be pending", () => {
+    const onCopy = () => {};
+    expect(
+      mapDomainToBreadcrumbs({
+        domain: null,
+        routeItemId: "projects/note.md",
+        onCopyRouteId: onCopy,
+        idCopyFeedback: null,
+      }),
+    ).toEqual({
+      folderPath: "projects",
+      title: null,
+      idCopyFeedback: null,
+      copyReady: true,
+      onCopyId: onCopy,
     });
   });
 
-  it("maps ready item to folder path, title, and copy controls", () => {
-    const onCopyId = () => {};
-    const mapped = mapDomainToBreadcrumbs(
-      domain({ idCopyFeedback: "copied", isSaving: true, onCopyId }),
-    );
-    assert.deepEqual(
-      {
-        status: mapped?.status,
-        folderPath: mapped && mapped.status === "ready" ? mapped.folderPath : null,
-        title: mapped && mapped.status === "ready" ? mapped.title : null,
-        idCopyFeedback:
-          mapped && mapped.status === "ready" ? mapped.idCopyFeedback : null,
-        copyReady: mapped && mapped.status === "ready" ? mapped.copyReady : null,
-        isSaving: mapped && mapped.status === "ready" ? mapped.isSaving : null,
-        onCopyId: mapped && mapped.status === "ready" ? mapped.onCopyId : null,
-      },
-      {
-        status: "ready",
-        folderPath: "inbox",
-        title: "Title",
-        idCopyFeedback: "copied",
-        copyReady: true,
-        isSaving: true,
-        onCopyId,
-      },
-    );
+  it("uses known title before domain is ready", () => {
+    rememberTitles([{ id: "projects/note.md", title: "Known" }]);
+    const mapped = mapDomainToBreadcrumbs({
+      domain: domain({
+        itemId: "projects/note.md",
+        status: "loading",
+        item: null,
+        formReady: false,
+      }),
+      routeItemId: "projects/note.md",
+      onCopyRouteId: () => {},
+      idCopyFeedback: null,
+    });
+    expect(mapped?.folderPath).toBe("projects");
+    expect(mapped?.title).toBe("Known");
+    expect(mapped?.copyReady).toBe(true);
   });
 
-  it("maps error without item to empty ready breadcrumbs with copy disabled", () => {
-    const onCopyId = () => {};
-    const mapped = mapDomainToBreadcrumbs(
-      domain({ status: "error", item: null, onCopyId }),
-    );
-    assert.deepEqual(
-      {
-        status: mapped?.status,
-        folderPath: mapped && mapped.status === "ready" ? mapped.folderPath : null,
-        title: mapped && mapped.status === "ready" ? mapped.title : null,
-        copyReady: mapped && mapped.status === "ready" ? mapped.copyReady : null,
-        onCopyId: mapped && mapped.status === "ready" ? mapped.onCopyId : null,
-      },
-      {
-        status: "ready",
-        folderPath: "",
-        title: "",
-        copyReady: false,
-        onCopyId,
-      },
-    );
+  it("domainForRoute drops stale domain from a previous item id", () => {
+    rememberTitles([{ id: "b/note.md", title: "B" }]);
+    const stale = domain({
+      itemId: "a/note.md",
+      item: { id: "a/note.md", title: "A", folder_path: "a" },
+    });
+    const filtered = domainForRoute(stale, "b/note.md");
+    expect(filtered).toBeNull();
+    const mapped = mapDomainToBreadcrumbs({
+      domain: filtered,
+      routeItemId: "b/note.md",
+      onCopyRouteId: () => {},
+      idCopyFeedback: null,
+    });
+    expect(mapped?.folderPath).toBe("b");
+    expect(mapped?.title).toBe("B");
+  });
+
+  it("domainForRoute drops item-null domain bound to another route", () => {
+    const stale = domain({
+      itemId: "a/note.md",
+      status: "error",
+      item: null,
+      formReady: false,
+    });
+    expect(domainForRoute(stale, "b/note.md")).toBeNull();
+  });
+
+  it("prefers ready domain title", () => {
+    rememberTitles([{ id: "inbox/a.md", title: "Stale" }]);
+    const mapped = mapDomainToBreadcrumbs({
+      domain: domain(),
+      routeItemId: "inbox/a.md",
+      onCopyRouteId: () => {},
+      idCopyFeedback: "copied",
+    });
+    expect(mapped?.title).toBe("Title");
+    expect(mapped?.idCopyFeedback).toBe("copied");
   });
 });
 
 describe("mapDomainToActions", () => {
-  it("returns null when domain is cleared", () => {
-    assert.equal(mapDomainToActions(null), null);
+  it("returns null off item route", () => {
+    expect(mapDomainToActions({ domain: null, routeItemId: null })).toBeNull();
   });
 
-  it("maps domain fields into actions model without copy controls", () => {
-    const onView = () => {};
-    const onForm = () => {};
-    const onSource = () => {};
-    const onMove = () => {};
-    const onRename = () => {};
-    const onImport = () => {};
-    const onExportPdf = () => {};
-    const onLint = () => {};
-    const onDelete = () => {};
-    const onActionsMenuOpenChange = () => {};
-    const actions = mapDomainToActions(
-      domain({
-        mode: "form",
-        isSaving: true,
-        isDeleting: false,
-        onView,
-        onForm,
-        onSource,
-        onMove,
-        onRename,
-        onImport,
-        onExportPdf,
-        onLint,
-        onDelete,
-        importAvailable: true,
-        onActionsMenuOpenChange,
-      }),
-    );
-    assert.deepEqual(
-      {
-        mode: actions?.mode,
-        isSaving: actions?.isSaving,
-        isDeleting: actions?.isDeleting,
-        ready: actions?.ready,
-        onView: actions?.onView,
-        onForm: actions?.onForm,
-        onSource: actions?.onSource,
-        onMove: actions?.onMove,
-        onRename: actions?.onRename,
-        onImport: actions?.onImport,
-        onExportPdf: actions?.onExportPdf,
-        onLint: actions?.onLint,
-        onDelete: actions?.onDelete,
-        importAvailable: actions?.importAvailable,
-        onActionsMenuOpenChange: actions?.onActionsMenuOpenChange,
-      },
-      {
-        mode: "form",
-        isSaving: true,
-        isDeleting: false,
-        ready: true,
-        onView,
-        onForm,
-        onSource,
-        onMove,
-        onRename,
-        onImport,
-        onExportPdf,
-        onLint,
-        onDelete,
-        importAvailable: true,
-        onActionsMenuOpenChange,
-      },
-    );
-    assert.equal(
-      actions !== null && !("onCopyId" in actions) && !("idCopyFeedback" in actions),
-      true,
-    );
+  it("returns disabled shell when domain is not published yet", () => {
+    const actions = mapDomainToActions({
+      domain: null,
+      routeItemId: "inbox/a.md",
+    });
+    expect(actions?.ready).toBe(false);
+    expect(actions?.mode).toBe("view");
   });
 
-  it("sets ready false when item is missing", () => {
-    const actions = mapDomainToActions(
-      domain({ status: "loading", item: null }),
-    );
-    assert.equal(actions?.ready, false);
+  it("keeps ready false until formReady", () => {
+    const actions = mapDomainToActions({
+      domain: domain({ formReady: false }),
+      routeItemId: "inbox/a.md",
+    });
+    expect(actions?.ready).toBe(false);
+  });
+
+  it("sets ready when status ready and formReady", () => {
+    const actions = mapDomainToActions({
+      domain: domain({ formReady: true }),
+      routeItemId: "inbox/a.md",
+    });
+    expect(actions?.ready).toBe(true);
   });
 });

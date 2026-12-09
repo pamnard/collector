@@ -6,6 +6,7 @@ import {
 } from "../components/alerts/AlertBusProvider";
 import type { ItemChromeItemRef } from "../components/layout/item-chrome/types";
 import { useShell } from "../components/layout/AppLayout";
+import { rememberTitles } from "../lib/item-known-preview";
 import {
   shouldReportFooterLinkError,
 } from "./item-leaving-after-delete";
@@ -58,6 +59,19 @@ export function useItemOutboundLinks(
         if (controller.signal.aborted) {
           return;
         }
+        rememberTitles(
+          result.flatMap((link) => {
+            if (
+              link.scope === "internal" &&
+              link.status === "resolved" &&
+              link.resolvedItemId &&
+              link.title?.trim()
+            ) {
+              return [{ id: link.resolvedItemId, title: link.title.trim() }];
+            }
+            return [];
+          }),
+        );
         setOutbound(result);
       } catch (err: unknown) {
         const message = errorMessage(err);
