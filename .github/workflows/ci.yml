@@ -21,7 +21,17 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
+      - name: Install npm dependencies
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "npm ci failed (attempt $attempt); retrying..."
+            sleep $((attempt * 10))
+          done
+          echo "npm ci failed after retries" >&2
+          exit 1
       - run: npm run typecheck
 
   test:
@@ -33,8 +43,25 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
-      - run: npm test
+      - name: Install npm dependencies
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "npm ci failed (attempt $attempt); retrying..."
+            sleep $((attempt * 10))
+          done
+          echo "npm ci failed after retries" >&2
+          exit 1
+      - name: Install ffmpeg for media tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Run unit tests
+        env:
+          COLLECTOR_FFMPEG: /usr/bin/ffmpeg
+        run: npm test
 
   clippy:
     runs-on: ubuntu-22.04
@@ -48,6 +75,16 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
+      - name: Install Linux GTK/WebKit deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils \
+            webp-pixbuf-loader
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
   cargo-test:
@@ -60,6 +97,16 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
+      - name: Install Linux GTK/WebKit deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils \
+            webp-pixbuf-loader
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
   test-startup:
@@ -71,7 +118,17 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
+      - name: Install npm dependencies
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "npm ci failed (attempt $attempt); retrying..."
+            sleep $((attempt * 10))
+          done
+          echo "npm ci failed after retries" >&2
+          exit 1
       - run: npm run test:startup
 
   test-service-host:
@@ -83,7 +140,17 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
+      - name: Install npm dependencies
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "npm ci failed (attempt $attempt); retrying..."
+            sleep $((attempt * 10))
+          done
+          echo "npm ci failed after retries" >&2
+          exit 1
       - run: npm run test:service-host
 
   packaged-host-isolation:
@@ -95,6 +162,16 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
+      - name: Install npm dependencies
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "npm ci failed (attempt $attempt); retrying..."
+            sleep $((attempt * 10))
+          done
+          echo "npm ci failed after retries" >&2
+          exit 1
       - run: npm run prepare:service-host
       - run: node scripts/packaged-host-isolation-smoke.mjs

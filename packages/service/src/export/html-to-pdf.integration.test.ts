@@ -40,6 +40,7 @@ beforeAll(() => {
       cwd: packageRoot,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
+      timeout: 180_000,
     });
     if (ensure.status !== 0) {
       throw new Error(
@@ -53,7 +54,7 @@ beforeAll(() => {
     );
   }
   process.argv[1] = hostCli;
-});
+}, 180_000);
 
 afterAll(() => {
   process.argv[1] = previousArgv1;
