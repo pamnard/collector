@@ -123,8 +123,12 @@ if [[ ! -x "$NODE_EXTRACT/bin/${NODE_BIN_NAME}" && ! -f "$NODE_EXTRACT/${NODE_BI
   rm -rf "$NODE_EXTRACT"
   mkdir -p "$NODE_EXTRACT"
   if [[ "$IS_WIN" -eq 1 ]]; then
-    # Windows GitHub runners often lack `unzip`; bsdtar extracts .zip.
-    tar -xf "$NODE_CACHE_DIR/${NODE_ARCHIVE}" -C "$NODE_EXTRACT"
+    # Windows runners lack unzip; Git Bash tar is GNU and does not read .zip.
+    # PowerShell Expand-Archive needs Win32 paths (cygpath).
+    ARCHIVE_WIN="$(cygpath -w "$NODE_CACHE_DIR/${NODE_ARCHIVE}")"
+    EXTRACT_WIN="$(cygpath -w "$NODE_EXTRACT")"
+    powershell.exe -NoProfile -Command \
+      "Expand-Archive -LiteralPath '${ARCHIVE_WIN}' -DestinationPath '${EXTRACT_WIN}' -Force"
     # zip layout: node-vVER-win-x64/node.exe
     INNER="$(find "$NODE_EXTRACT" -maxdepth 2 -name "$NODE_BIN_NAME" | head -1)"
     if [[ -z "$INNER" ]]; then
