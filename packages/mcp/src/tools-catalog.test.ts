@@ -161,7 +161,7 @@ describe("COLLECTOR_MCP_TOOL_DEFS table ↔ MCP server registration", () => {
     );
     expect(move).toBeDefined();
     expect(move!.description).toMatch(/collector_update_item/i);
-    expect(move!.description).toMatch(/new.*path|itemId is the \*\*new\*\*/i);
+    expect(move!.description).toMatch(/updated item|`id`.*\*\*new\*\*/i);
   });
 
   it("exposes folder list/rename/move/delete (#352)", () => {

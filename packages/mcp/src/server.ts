@@ -29,7 +29,7 @@ function textResult(payload: unknown) {
       {
         type: "text" as const,
         text:
-          typeof payload === "string" ? payload : JSON.stringify(payload, null, 2),
+          typeof payload === "string" ? payload : JSON.stringify(payload),
       },
     ],
   };
