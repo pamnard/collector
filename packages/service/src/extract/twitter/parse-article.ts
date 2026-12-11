@@ -5,7 +5,10 @@
  */
 
 import { asRecord, parseJsonObject } from "../json-unknown.js";
-import { isTwitterMediaCdnUrl } from "./parse-status.js";
+import {
+  isTwitterMediaCdnUrl,
+  pickHighestBitrateMp4Url,
+} from "./parse-status.js";
 import { canonicalArticleUrl } from "./url.js";
 import type {
   TwitterFetchSuccess,
@@ -420,17 +423,14 @@ function renderBlockMarkdown(
   }
 }
 
-/**
- * Build markdown body from X Article DraftJS payload (blocks + entity_map).
- * Preserves links and in-body media references.
- */
-export function buildArticleMarkdownFromPayload(html: string): string | null {
-  const blocks = parseContentBlocks(html);
+function buildArticleMarkdownFromDraft(
+  blocks: ArticleBlock[],
+  entities: Map<string, ArticleEntity>,
+  mediaById: Map<string, TwitterFetchedMedia>,
+): string | null {
   if (blocks.length === 0) {
     return null;
   }
-  const entities = parseEntityMap(html);
-  const mediaById = parseMediaIdToMedia(html);
   const parts: string[] = [];
   const usedLinkUrls = new Set<string>();
 
@@ -466,6 +466,218 @@ export function buildArticleMarkdownFromPayload(html: string): string | null {
   }
 
   return markdown.length > 0 ? markdown : null;
+}
+
+/**
+ * Build markdown body from X Article DraftJS payload (blocks + entity_map).
+ * Preserves links and in-body media references.
+ */
+export function buildArticleMarkdownFromPayload(html: string): string | null {
+  return buildArticleMarkdownFromDraft(
+    parseContentBlocks(html),
+    parseEntityMap(html),
+    parseMediaIdToMedia(html),
+  );
+}
+
+function mediaFromFxMediaInfo(
+  info: Record<string, unknown> | null,
+): TwitterFetchedMedia | null {
+  if (!info) {
+    return null;
+  }
+  const typename = asString(info.__typename);
+  if (typename === "ApiImage") {
+    const url = asString(info.original_img_url);
+    if (url !== null && isTwitterMediaCdnUrl(url)) {
+      return { kind: "image", url };
+    }
+    return null;
+  }
+  if (typename === "ApiVideo") {
+    const bestUrl = pickHighestBitrateMp4Url(info.variants);
+    if (bestUrl !== null && isTwitterMediaCdnUrl(bestUrl)) {
+      return { kind: "video", url: bestUrl };
+    }
+    const url = asString(info.url);
+    if (url !== null && isTwitterMediaCdnUrl(url)) {
+      return { kind: "video", url };
+    }
+  }
+  return null;
+}
+
+function draftStateFromFxArticle(article: Record<string, unknown>): {
+  title: string | null;
+  blocks: ArticleBlock[];
+  entities: Map<string, ArticleEntity>;
+  mediaById: Map<string, TwitterFetchedMedia>;
+} | null {
+  const content = asRecord(article.content);
+  if (!content) {
+    return null;
+  }
+  const rawBlocks = content.blocks;
+  if (!Array.isArray(rawBlocks) || rawBlocks.length === 0) {
+    return null;
+  }
+
+  const mediaById = new Map<string, TwitterFetchedMedia>();
+  const mediaEntities = article.media_entities;
+  if (Array.isArray(mediaEntities)) {
+    for (const entry of mediaEntities) {
+      const rec = asRecord(entry);
+      if (!rec) {
+        continue;
+      }
+      const mediaId = asString(rec.media_id);
+      if (mediaId === null) {
+        continue;
+      }
+      const media = mediaFromFxMediaInfo(asRecord(rec.media_info));
+      if (media) {
+        mediaById.set(mediaId, media);
+      }
+    }
+  }
+
+  const entities = new Map<string, ArticleEntity>();
+  const entityMap = content.entityMap;
+  if (Array.isArray(entityMap)) {
+    for (const entry of entityMap) {
+      const rec = asRecord(entry);
+      if (!rec) {
+        continue;
+      }
+      const key =
+        typeof rec.key === "number"
+          ? String(rec.key)
+          : asString(rec.key);
+      const value = asRecord(rec.value);
+      if (key === null || !value) {
+        continue;
+      }
+      const type = asString(value.type);
+      const data = asRecord(value.data) ?? {};
+      if (type === "LINK") {
+        const url = asString(data.url);
+        if (url) {
+          entities.set(key, { type: "LINK", url });
+        }
+      } else if (type === "MARKDOWN") {
+        const markdown = asString(data.markdown);
+        if (markdown !== null) {
+          entities.set(key, { type: "MARKDOWN", markdown });
+        }
+      } else if (type === "MEDIA") {
+        const items = data.mediaItems;
+        const mediaIds: string[] = [];
+        if (Array.isArray(items)) {
+          for (const item of items) {
+            const itemRec = asRecord(item);
+            const mediaId = asString(itemRec?.mediaId);
+            if (mediaId) {
+              mediaIds.push(mediaId);
+            }
+          }
+        }
+        if (mediaIds.length > 0) {
+          entities.set(key, { type: "MEDIA", mediaIds });
+        }
+      }
+    }
+  }
+
+  const blocks: ArticleBlock[] = [];
+  for (const entry of rawBlocks) {
+    const rec = asRecord(entry);
+    if (!rec) {
+      continue;
+    }
+    const text = typeof rec.text === "string" ? rec.text : "";
+    const type = asString(rec.type) ?? "unstyled";
+    const entityRanges: ArticleEntityRange[] = [];
+    const ranges = rec.entityRanges;
+    if (Array.isArray(ranges)) {
+      for (const range of ranges) {
+        const rangeRec = asRecord(range);
+        if (!rangeRec) {
+          continue;
+        }
+        const key =
+          typeof rangeRec.key === "number"
+            ? String(rangeRec.key)
+            : asString(rangeRec.key);
+        const offset =
+          typeof rangeRec.offset === "number" ? rangeRec.offset : null;
+        const length =
+          typeof rangeRec.length === "number" ? rangeRec.length : null;
+        if (key === null || offset === null || length === null) {
+          continue;
+        }
+        entityRanges.push({ key, offset, length });
+      }
+    }
+    blocks.push({ text, type, entityRanges });
+  }
+
+  return {
+    title: asString(article.title),
+    blocks,
+    entities,
+    mediaById,
+  };
+}
+
+/**
+ * Parse FixupX / fxtwitter status JSON that embeds a full X Article DraftJS tree.
+ * shortcut: third-party fixup API until guest GraphQL withArticlePlainText is stable.
+ */
+export function parseArticleFromFxTwitterJson(
+  json: unknown,
+  articleId: string,
+  username: string | null,
+  sourceUrl: string,
+): TwitterFetchSuccess | null {
+  const root = asRecord(json);
+  const tweet = asRecord(root?.tweet) ?? root;
+  if (!tweet) {
+    return null;
+  }
+  const article = asRecord(tweet.article);
+  if (!article) {
+    return null;
+  }
+  const draft = draftStateFromFxArticle(article);
+  if (!draft) {
+    return null;
+  }
+  const text = buildArticleMarkdownFromDraft(
+    draft.blocks,
+    draft.entities,
+    draft.mediaById,
+  );
+  if (text === null || text.trim().length === 0) {
+    return null;
+  }
+
+  const media = mergeFetchedMedia(
+    [...draft.mediaById.values()],
+    collectTwitterCdnMediaFromMarkdown(text),
+  );
+
+  const author =
+    asString(asRecord(tweet.author)?.screen_name) ?? username;
+
+  return {
+    kind: "article",
+    sourceUrl,
+    contentId: articleId,
+    authorUsername: author,
+    title: draft.title,
+    text,
+    media,
+  };
 }
 
 function escapeRegExp(value: string): string {

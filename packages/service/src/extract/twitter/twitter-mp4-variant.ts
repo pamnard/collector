@@ -30,11 +30,23 @@ export function pickBestMp4Variant(
       srcKey === "src"
         ? (asString(rec.src) ?? asString(rec.url))
         : asString(rec.url);
-    const bitrate = typeof rec.bitrate === "number" ? rec.bitrate : 0;
+    const bitrate =
+      typeof rec.bitrate === "number"
+        ? rec.bitrate
+        : typeof rec.bit_rate === "number"
+          ? rec.bit_rate
+          : 0;
     if (url !== null && bitrate >= bestBitrate) {
       bestBitrate = bitrate;
       bestUrl = url;
     }
   }
   return bestUrl;
+}
+
+/**
+ * Highest-bitrate mp4 among video variants (`bitrate` or `bit_rate`, `url`/`src`).
+ */
+export function pickHighestBitrateMp4Url(variants: unknown): string | null {
+  return pickBestMp4Variant(variants, "src");
 }

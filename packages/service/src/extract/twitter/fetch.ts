@@ -11,8 +11,14 @@ import {
   looksLikeLoginWall,
   type TwitterHttpClient,
 } from "./http.js";
-import { parseArticleFromHtml } from "./parse-article.js";
-import { parseStatusFromSyndication } from "./parse-status.js";
+import {
+  parseArticleFromFxTwitterJson,
+  parseArticleFromHtml,
+} from "./parse-article.js";
+import {
+  articleTargetFromStatusSyndication,
+  parseStatusFromSyndication,
+} from "./parse-status.js";
 import { syndicationTweetResultUrl } from "./syndication-token.js";
 import type {
   FetchTwitterContentOptions,
@@ -29,6 +35,13 @@ import { parseTwitterTarget } from "./twitter-url-discover.js";
 
 type LayerResult =
   | { kind: "success"; value: TwitterFetchSuccess }
+  | {
+      kind: "follow_article";
+      articleId: string;
+      username: string | null;
+      sourceUrl: string;
+      statusId: string;
+    }
   | { kind: "empty"; hint?: TwitterFetchErrorCode }
   | { kind: "fail"; code: TwitterFetchErrorCode; message: string };
 
@@ -217,10 +230,83 @@ async function extractStatusFromSyndication(
   }
 
   const parsed = parseStatusFromSyndication(json, statusId, sourceUrl);
-  if (!parsed) {
-    return { kind: "empty", hint: "not_found" };
+  if (parsed) {
+    return { kind: "success", value: parsed };
   }
-  return { kind: "success", value: parsed };
+
+  // Status text was only a short link / empty: follow embedded X Article share.
+  const article = articleTargetFromStatusSyndication(json);
+  if (article) {
+    return {
+      kind: "follow_article",
+      articleId: article.articleId,
+      username: article.username,
+      sourceUrl: article.sourceUrl,
+      statusId,
+    };
+  }
+
+  return { kind: "empty", hint: "not_found" };
+}
+
+/**
+ * FixupX / fxtwitter embeds the full Article DraftJS tree for status shares.
+ * Direct x.com article HTML is often an anti-bot shell for plain HTTP clients.
+ */
+async function extractArticleFromFxTwitter(
+  client: TwitterHttpClient,
+  statusId: string,
+  username: string | null,
+  articleId: string,
+  sourceUrl: string,
+): Promise<LayerResult> {
+  const urls = [
+    username
+      ? `https://api.fxtwitter.com/${encodeURIComponent(username)}/status/${statusId}`
+      : null,
+    `https://api.fxtwitter.com/status/${statusId}`,
+  ].filter((url): url is string => url !== null);
+
+  let lastHint: TwitterFetchErrorCode | undefined;
+  for (const url of urls) {
+    const response = await client.getText(url, jsonGetHeaders());
+    const statusKind = classifyHttpStatus(response.status);
+    if (statusKind === "rate_limited") {
+      return {
+        kind: "fail",
+        code: "rate_limited",
+        message: "fxtwitter rate limited the status article request",
+      };
+    }
+    if (statusKind === "not_found") {
+      lastHint = "not_found";
+      continue;
+    }
+    if (statusKind !== "ok") {
+      lastHint =
+        statusKind === "private_or_unavailable"
+          ? "private_or_unavailable"
+          : undefined;
+      continue;
+    }
+    const json = parseJsonObject(response.text);
+    if (!json) {
+      lastHint = "not_found";
+      continue;
+    }
+    const parsed = parseArticleFromFxTwitterJson(
+      json,
+      articleId,
+      username,
+      sourceUrl,
+    );
+    if (parsed) {
+      return { kind: "success", value: parsed };
+    }
+    lastHint = "not_found";
+  }
+
+  return { kind: "empty", hint: lastHint ?? "not_found" };
 }
 
 async function extractStatusFromPage(
@@ -467,8 +553,7 @@ export async function fetchTwitterContent(
   const failures: Array<{ code: TwitterFetchErrorCode; message: string }> =
     [];
 
-  for (const run of layers) {
-    const result = await run();
+  const applyLayerResult = (result: LayerResult): TwitterFetchResult | null => {
     if (result.kind === "success") {
       return { ok: true, value: result.value };
     }
@@ -477,13 +562,50 @@ export async function fetchTwitterContent(
         return { ok: false, code: result.code, message: result.message };
       }
       failures.push({ code: result.code, message: result.message });
-      continue;
+      return null;
     }
-    if (result.hint) {
+    if (result.kind === "empty" && result.hint) {
       failures.push({
         code: result.hint,
         message: `Layer yielded no content (${result.hint})`,
       });
+    }
+    return null;
+  };
+
+  for (const run of layers) {
+    const result = await run();
+    if (result.kind === "follow_article") {
+      // Fixup first: x.com article HTML is often an anti-bot/og teaser for plain HTTP.
+      const fxResult = await extractArticleFromFxTwitter(
+        client,
+        result.statusId,
+        result.username,
+        result.articleId,
+        result.sourceUrl,
+      );
+      if (fxResult.kind === "success") {
+        return { ok: true, value: fxResult.value };
+      }
+      const articleResult = await extractArticleFromPage(
+        client,
+        result.articleId,
+        result.username,
+        result.sourceUrl,
+      );
+      const pageEarly = applyLayerResult(articleResult);
+      if (pageEarly) {
+        return pageEarly;
+      }
+      const fxEarly = applyLayerResult(fxResult);
+      if (fxEarly) {
+        return fxEarly;
+      }
+      continue;
+    }
+    const early = applyLayerResult(result);
+    if (early) {
+      return early;
     }
   }
 
