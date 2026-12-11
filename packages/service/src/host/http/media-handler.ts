@@ -3,7 +3,7 @@
  * Auth: query `token` or Authorization Bearer (same host token as /api/rpc).
  */
 
-import { createReadStream } from "node:fs";
+import { createReadStream, type ReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname } from "node:path";
@@ -67,30 +67,35 @@ export function isMediaFileRequest(
   );
 }
 
-export type ParsedByteRange = {
-  start: number;
-  end: number;
-};
+export type ByteRangeResult =
+  | { kind: "none" }
+  | { kind: "unsatisfiable" }
+  | { kind: "ok"; start: number; end: number };
 
 /**
- * Parse a single `bytes=start-end` Range. Returns null when absent or unsatisfiable
- * against `size` (caller may ignore and send full body, or 416).
+ * Parse a single `bytes=start-end` Range.
+ * - absent / empty header → `none` (caller sends full body)
+ * - present but invalid or outside `size` → `unsatisfiable` (caller sends 416)
+ * - valid → `ok` with inclusive start/end
  */
 export function parseByteRange(
   rangeHeader: string | undefined,
   size: number,
-): ParsedByteRange | null {
-  if (!rangeHeader || size <= 0) {
-    return null;
+): ByteRangeResult {
+  if (rangeHeader === undefined || rangeHeader.trim() === "") {
+    return { kind: "none" };
+  }
+  if (size <= 0) {
+    return { kind: "unsatisfiable" };
   }
   const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
   if (!match) {
-    return null;
+    return { kind: "unsatisfiable" };
   }
   const startRaw = match[1]!;
   const endRaw = match[2]!;
   if (startRaw === "" && endRaw === "") {
-    return null;
+    return { kind: "unsatisfiable" };
   }
   let start: number;
   let end: number;
@@ -98,23 +103,46 @@ export function parseByteRange(
     // suffix: last N bytes
     const suffix = Number.parseInt(endRaw, 10);
     if (!Number.isFinite(suffix) || suffix <= 0) {
-      return null;
+      return { kind: "unsatisfiable" };
     }
     start = Math.max(0, size - suffix);
     end = size - 1;
   } else {
     start = Number.parseInt(startRaw, 10);
-    end =
-      endRaw === "" ? size - 1 : Number.parseInt(endRaw, 10);
+    end = endRaw === "" ? size - 1 : Number.parseInt(endRaw, 10);
     if (!Number.isFinite(start) || !Number.isFinite(end)) {
-      return null;
+      return { kind: "unsatisfiable" };
     }
   }
   if (start < 0 || end < start || start >= size) {
-    return null;
+    return { kind: "unsatisfiable" };
   }
   end = Math.min(end, size - 1);
-  return { start, end };
+  return { kind: "ok", start, end };
+}
+
+/** Pipe a vault file stream; destroy the fd when the client aborts early. */
+export function pipeMediaStream(
+  stream: ReadStream,
+  res: ServerResponse,
+  resolvedPath: string,
+): void {
+  const destroyStream = () => {
+    if (!stream.destroyed) {
+      stream.destroy();
+    }
+  };
+  stream.on("error", (streamError) => {
+    console.error("[media-handler] stream error", {
+      path: resolvedPath,
+      error: streamError,
+    });
+    if (!res.writableEnded) {
+      res.destroy(streamError);
+    }
+  });
+  res.once("close", destroyStream);
+  stream.pipe(res);
 }
 
 /**
@@ -222,12 +250,23 @@ export async function handleMediaFile(
   const contentType = contentTypeForPath(resolvedPath);
   const cors = corsHeadersForRequest(req);
   const isHead = req.method === "HEAD";
-  const range = parseByteRange(
-    typeof req.headers.range === "string" ? req.headers.range : undefined,
-    size,
-  );
+  const rangeHeader =
+    typeof req.headers.range === "string" ? req.headers.range : undefined;
+  const range = parseByteRange(rangeHeader, size);
 
-  if (range) {
+  if (range.kind === "unsatisfiable") {
+    const headers: Record<string, string> = {
+      "content-type": contentType,
+      "content-range": `bytes */${size}`,
+      "accept-ranges": "bytes",
+      ...cors,
+    };
+    res.writeHead(416, headers);
+    res.end();
+    return;
+  }
+
+  if (range.kind === "ok") {
     const length = range.end - range.start + 1;
     const headers: Record<string, string> = {
       "content-type": contentType,
@@ -245,16 +284,7 @@ export async function handleMediaFile(
       start: range.start,
       end: range.end,
     });
-    stream.on("error", (streamError) => {
-      console.error("[media-handler] stream error", {
-        path: resolvedPath,
-        error: streamError,
-      });
-      if (!res.writableEnded) {
-        res.destroy(streamError);
-      }
-    });
-    stream.pipe(res);
+    pipeMediaStream(stream, res, resolvedPath);
     return;
   }
 
@@ -270,14 +300,5 @@ export async function handleMediaFile(
     return;
   }
   const stream = createReadStream(resolvedPath);
-  stream.on("error", (streamError) => {
-    console.error("[media-handler] stream error", {
-      path: resolvedPath,
-      error: streamError,
-    });
-    if (!res.writableEnded) {
-      res.destroy(streamError);
-    }
-  });
-  stream.pipe(res);
+  pipeMediaStream(stream, res, resolvedPath);
 }

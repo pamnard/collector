@@ -67,6 +67,12 @@ npm run prepare:service-host
 step "isolated packaged host smoke"
 node scripts/packaged-host-isolation-smoke.mjs
 
+if [[ "$(uname -s)" == "Linux" ]]; then
+  step "check patchelf (required for AppImage GStreamer bundling)"
+  command -v patchelf >/dev/null \
+    || fail "patchelf not found on PATH (needed by linuxdeploy-plugin-gstreamer)"
+fi
+
 step "tauri build"
 npm run tauri build
 
@@ -76,6 +82,10 @@ if [[ "$(uname -s)" == "Linux" ]]; then
   [[ -n "$DEB" ]] || fail "Linux .deb missing after tauri build (looked in $CARGO_TARGET_DIR/release/bundle/deb)"
   step "verify .deb packaging"
   bash scripts/verify-deb-packaging.sh "$DEB"
+  APPIMAGE="$(ls -1 "$CARGO_TARGET_DIR"/release/bundle/appimage/Collector_*.AppImage 2>/dev/null | head -1 || true)"
+  [[ -n "$APPIMAGE" ]] || fail "Linux .AppImage missing after tauri build (looked in $CARGO_TARGET_DIR/release/bundle/appimage)"
+  step "verify .AppImage GStreamer packaging"
+  bash scripts/verify-appimage-packaging.sh "$APPIMAGE"
 fi
 
 step "packaged Tauri release smoke"

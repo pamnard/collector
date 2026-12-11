@@ -5,6 +5,7 @@ import {
 } from "react";
 import { inferMediaType } from "@collector/shared";
 import { cn } from "@/lib/utils";
+import { LocalMediaPlayer } from "../media/LocalMediaPlayer";
 import { MediaContextMenu } from "../media/MediaContextMenu";
 import { useMediaOverlay } from "../media/MediaOverlayContext";
 import { resolveLocalVaultMediaPath } from "../../lib/desktop-media-actions";
@@ -58,20 +59,14 @@ export function MarkdownImage({
   if (isVideo && displaySrc) {
     return (
       <MediaContextMenu sourcePath={sourcePath} kind="video">
-        <video
+        <LocalMediaPlayer
           src={displaySrc}
-          controls
-          playsInline
-          preload="metadata"
-          title={title}
-          id={id}
-          width={width}
-          height={height}
-          style={style}
+          kind="video"
+          title={title ?? alt ?? undefined}
+          sourcePath={sourcePath ?? undefined}
+          variant="inline"
           className={cn("block h-auto w-full max-w-full", className)}
-        >
-          {alt ?? ""}
-        </video>
+        />
       </MediaContextMenu>
     );
   }

@@ -106,4 +106,12 @@ if ! grep -qE 'collector-service-host/collector-mcp$' <<<"$deb_contents"; then
   exit 1
 fi
 
-echo "OK: $DEB — no maintainer scripts, no bundled user data, packaged host present"
+DEPENDS="$(awk -F': ' '/^Depends:/{print $2}' "$TMP/control/control")"
+for required in libwebkit2gtk-4.1-0 gstreamer1.0-plugins-good gstreamer1.0-libav; do
+  if ! grep -Fq "$required" <<<"$DEPENDS"; then
+    echo "FAIL: .deb Depends missing $required (got: $DEPENDS)" >&2
+    exit 1
+  fi
+done
+
+echo "OK: $DEB — no maintainer scripts, no bundled user data, packaged host present, GStreamer Depends ok"

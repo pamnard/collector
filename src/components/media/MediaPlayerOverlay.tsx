@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { OverlayMediaKind } from "../../utils/local-media-playback";
+import { LocalMediaPlayer } from "./LocalMediaPlayer";
 import { MediaContextMenu } from "./MediaContextMenu";
 
 export interface MediaPlayerOverlayProps {
@@ -24,9 +25,18 @@ function overlayAriaLabel(kind: OverlayMediaKind, title?: string): string {
   return "Изображение";
 }
 
+function mediaMenuClassName(kind: OverlayMediaKind): string {
+  if (kind === "video") {
+    return "relative z-10 flex h-full w-full items-center justify-center";
+  }
+  if (kind === "audio") {
+    return "relative z-10 flex w-full max-w-3xl items-center justify-center";
+  }
+  return "relative z-10 flex max-h-full max-w-full items-center justify-center";
+}
+
 /**
- * Full-viewport overlay for local vault video/audio (native HTML5 controls).
- * No inner card — media fills the available space; X sits on the overlay.
+ * Full-viewport overlay for local vault video/audio/image.
  * ESC + click on empty backdrop close. Nothing plays while unmounted.
  */
 export function MediaPlayerOverlay({
@@ -52,23 +62,15 @@ export function MediaPlayerOverlay({
   }, [onClose]);
 
   const media =
-    kind === "video" ? (
-      <video
-        key={src}
+    kind === "video" || kind === "audio" ? (
+      <LocalMediaPlayer
         src={src}
-        controls
+        kind={kind}
+        title={title}
+        sourcePath={sourcePath}
+        variant="overlay"
         autoPlay
-        onClick={(event) => event.stopPropagation()}
-        className="relative z-10 h-full w-full object-contain"
-      />
-    ) : kind === "audio" ? (
-      <audio
-        key={src}
-        src={src}
-        controls
-        autoPlay
-        onClick={(event) => event.stopPropagation()}
-        className="relative z-10 w-full max-w-3xl"
+        className="relative z-10"
       />
     ) : (
       <img
@@ -109,7 +111,7 @@ export function MediaPlayerOverlay({
         sourcePath={sourcePath}
         kind={kind}
         filename={title}
-        className="relative z-10 flex max-h-full max-w-full items-center justify-center"
+        className={mediaMenuClassName(kind)}
         onOpenChange={(open) => {
           menuOpenRef.current = open;
           if (!open) {

@@ -468,6 +468,64 @@ describe("host HTTP media (#553)", () => {
       await host.close();
     }
   });
+
+  it("returns 416 for Range past end of file", async () => {
+    const { host, token, dataDir } = await start();
+    try {
+      const filePath = writeVaultMediaFile(dataDir, "0123456789");
+      const res = await fetch(
+        `${host.baseUrl}/media/file?path=${encodeURIComponent(filePath)}&token=${encodeURIComponent(token)}`,
+        { headers: { Range: "bytes=99-120" } },
+      );
+      expect(res.status).toBe(416);
+      expect(res.headers.get("content-range")).toBe("bytes */10");
+      expect(res.headers.get("accept-ranges")).toBe("bytes");
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("releases the file stream when a Range client aborts early", async () => {
+    const { host, token, dataDir } = await start();
+    try {
+      const payload = "x".repeat(256 * 1024);
+      const filePath = writeVaultMediaFile(dataDir, payload);
+      const controller = new AbortController();
+      const responsePromise = fetch(
+        `${host.baseUrl}/media/file?path=${encodeURIComponent(filePath)}&token=${encodeURIComponent(token)}`,
+        {
+          headers: { Range: "bytes=0-131071" },
+          signal: controller.signal,
+        },
+      );
+      // Abort after headers so the host has opened the ReadStream.
+      const raced = await Promise.race([
+        responsePromise,
+        new Promise<Response>((resolve) => {
+          setTimeout(() => {
+            controller.abort();
+            resolve(new Response(null, { status: 499 }));
+          }, 5);
+        }),
+      ]);
+      if (raced.status === 499) {
+        await expect(responsePromise).rejects.toThrow();
+      } else {
+        // Headers arrived first — abort body consumption.
+        controller.abort();
+        await expect(raced.arrayBuffer()).rejects.toThrow();
+      }
+      // Host must stay healthy after the aborted Range stream.
+      const ok = await fetch(
+        `${host.baseUrl}/media/file?path=${encodeURIComponent(filePath)}&token=${encodeURIComponent(token)}`,
+        { headers: { Range: "bytes=0-3" } },
+      );
+      expect(ok.status).toBe(206);
+      expect(await ok.text()).toBe("xxxx");
+    } finally {
+      await host.close();
+    }
+  });
 });
 
 describe("host HTTP /media/derive (#882)", () => {
