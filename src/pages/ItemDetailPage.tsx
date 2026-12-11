@@ -13,6 +13,9 @@ import { ItemExtractDialog } from "../components/items/ItemExtractDialog";
 import { ItemRenameDialog } from "../components/items/ItemRenameDialog";
 import { useShell } from "../components/layout/AppLayout";
 import { MediaOverlayProvider } from "../components/media/MediaOverlayContext";
+import {
+  MEDIA_PLAYBACK_ERROR_ALERT_ID,
+} from "../components/media/LocalMediaPlayer";
 import { MediaPlayerOverlay } from "../components/media/MediaPlayerOverlay";
 import { ConfirmDialog } from "../components/ui/confirm-dialog";
 import { Spinner } from "../components/ui/spinner";
@@ -35,6 +38,8 @@ import {
 import { articleTocForView } from "../lib/markdown/article-toc";
 import { errorMessage } from "../services/runtime-error";
 import type { PlayableMediaKind } from "../utils/local-media-playback";
+
+const MEDIA_PLAY_OPEN_ERROR_ID = "item-detail-media-play-open";
 
 const ItemDetailSourceEditor = lazy(() =>
   import("../components/items/ItemDetailSourceEditor").then((m) => ({
@@ -116,9 +121,10 @@ export function ItemDetailPage() {
     ITEM_LINT_ERROR_ID,
     ITEM_IMPORT_BUSY_ID,
     ITEM_IMPORT_ERROR_ID,
+    MEDIA_PLAY_OPEN_ERROR_ID,
+    MEDIA_PLAYBACK_ERROR_ALERT_ID,
   ]);
   const [isRenaming, setIsRenaming] = useState(false);
-  const [mediaPlayError, setMediaPlayError] = useState<string | null>(null);
   const {
     session: mediaPlayerSession,
     openItemMedia,
@@ -170,23 +176,28 @@ export function ItemDetailPage() {
     if (!item) {
       return;
     }
-    setMediaPlayError(null);
+    alerts.dismiss(MEDIA_PLAY_OPEN_ERROR_ID);
     void openItemMedia(item.id, "video").catch((err: unknown) => {
       const message = errorMessage(err);
       console.error("[ItemDetailPage] hero video open failed", {
         itemId: item.id,
         message,
       });
-      setMediaPlayError(message);
+      alerts.upsert(MEDIA_PLAY_OPEN_ERROR_ID, {
+        tone: "danger",
+        dismissible: true,
+        message: "Не удалось открыть видео",
+        detail: message,
+      });
     });
-  }, [item, openItemMedia]);
+  }, [alerts, item, openItemMedia]);
 
   const handlePlayGalleryMedia = useCallback(
     (file: MediaWithPath) => {
       if (file.media_type !== "video" && file.media_type !== "audio") {
         throw new Error(`Media is not playable: ${file.media_type}`);
       }
-      setMediaPlayError(null);
+      alerts.dismiss(MEDIA_PLAY_OPEN_ERROR_ID);
       openMediaRef(
         {
           path: file.absolute_path,
@@ -195,7 +206,7 @@ export function ItemDetailPage() {
         file.filename,
       );
     },
-    [openMediaRef],
+    [alerts, openMediaRef],
   );
 
   const tocItems = useMemo(
@@ -266,7 +277,6 @@ export function ItemDetailPage() {
               content={content}
               aside={aside}
               onPlayLocalVideo={handlePlayHeroVideo}
-              playError={mediaPlayError}
             />
           ) : (
             <>

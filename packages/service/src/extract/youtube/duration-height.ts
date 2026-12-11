@@ -21,6 +21,15 @@ export function youtubeMaxHeightForDurationSeconds(
   return durationSeconds <= YOUTUBE_DURATION_720_MAX_SECONDS ? 720 : 480;
 }
 
+/**
+ * Prefer H.264/MP4 (+ AAC) so Linux WebKitGTK can play in-app.
+ * AV1/VP9 WebM often wins bare `bv*` and fails in the desktop shell.
+ * Fall back to unrestricted height-capped streams only if MP4 is absent.
+ */
 export function youtubeFormatForMaxHeight(height: YoutubeMaxHeight): string {
-  return `bv*[height<=${height}]+ba/b[height<=${height}]`;
+  return [
+    `bv*[height<=${height}][ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[height<=${height}][ext=mp4]`,
+    `bv*[height<=${height}][ext=mp4]+ba[ext=m4a]/b[height<=${height}][ext=mp4]`,
+    `bv*[height<=${height}]+ba/b[height<=${height}]`,
+  ].join("/");
 }

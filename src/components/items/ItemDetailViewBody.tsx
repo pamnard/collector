@@ -12,7 +12,6 @@ type ItemDetailViewBodyProps = {
   content: string | null;
   aside: ReactNode;
   onPlayLocalVideo?: () => void;
-  playError?: string | null;
 };
 
 /** View mode: left column (hero + title + markdown), then aside (below on narrow). */
@@ -21,7 +20,6 @@ export function ItemDetailViewBody({
   content,
   aside,
   onPlayLocalVideo,
-  playError,
 }: ItemDetailViewBodyProps) {
   return (
     <>
@@ -29,7 +27,6 @@ export function ItemDetailViewBody({
         <ItemDetailHero
           item={item}
           onPlayLocalVideo={onPlayLocalVideo}
-          playError={playError}
         />
         <header className="min-w-0">
           <div className="mx-auto w-full max-w-[900px]">

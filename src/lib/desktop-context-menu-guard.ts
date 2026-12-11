@@ -9,7 +9,7 @@ const TEXT_INPUT_TYPES = new Set([
   "",
 ]);
 
-function isEditableTarget(target: EventTarget | null): boolean {
+export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) {
     return false;
   }

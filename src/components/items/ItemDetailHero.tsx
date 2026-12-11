@@ -18,7 +18,6 @@ import { itemDetailHeroImgClassName } from "./item-detail-hero-media";
 interface ItemDetailHeroProps {
   item: ItemFile;
   onPlayLocalVideo?: () => void;
-  playError?: string | null;
 }
 
 const HERO_SLOT_CSS_WIDTH_PX = imageDisplaySlotById("detail-hero").cssWidthPx;
@@ -27,7 +26,6 @@ const HERO_SLOT_CSS_WIDTH_PX = imageDisplaySlotById("detail-hero").cssWidthPx;
 export function ItemDetailHero({
   item,
   onPlayLocalVideo,
-  playError,
 }: ItemDetailHeroProps) {
   const [hero, setHero] = useState<ItemHeroMedia | null>(null);
   const [displayAttrs, setDisplayAttrs] = useState<DerivedImageAttrs | null>(
@@ -129,9 +127,6 @@ export function ItemDetailHero({
           </button>
         )}
       </div>
-      {playError && (
-        <p className="mx-auto mt-2 max-w-[900px] text-sm text-red-400">{playError}</p>
-      )}
     </div>
   );
 }

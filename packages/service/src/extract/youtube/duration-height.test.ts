@@ -33,12 +33,20 @@ describe("youtubeMaxHeightForDurationSeconds", () => {
 });
 
 describe("youtubeFormatForMaxHeight", () => {
-  it("builds muxed format with height ceiling", () => {
+  it("prefers H.264/MP4 before unrestricted streams", () => {
     expect(youtubeFormatForMaxHeight(720)).toBe(
-      "bv*[height<=720]+ba/b[height<=720]",
+      [
+        "bv*[height<=720][ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[height<=720][ext=mp4]",
+        "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]",
+        "bv*[height<=720]+ba/b[height<=720]",
+      ].join("/"),
     );
     expect(youtubeFormatForMaxHeight(480)).toBe(
-      "bv*[height<=480]+ba/b[height<=480]",
+      [
+        "bv*[height<=480][ext=mp4][vcodec^=avc1]+ba[ext=m4a]/b[height<=480][ext=mp4]",
+        "bv*[height<=480][ext=mp4]+ba[ext=m4a]/b[height<=480][ext=mp4]",
+        "bv*[height<=480]+ba/b[height<=480]",
+      ].join("/"),
     );
   });
 });

@@ -27,7 +27,7 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Linux dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -39,10 +39,16 @@ jobs:
             librsvg2-dev \
             patchelf \
             xdg-utils \
-            webp-pixbuf-loader
+            webp-pixbuf-loader \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-libav \
+            gstreamer1.0-alsa \
+            gstreamer1.0-pulseaudio
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           # Pin to Node 22: bundled host + better-sqlite3 native build.
           # `lts/*` floated to Node 26 and broke npm ci (better-sqlite3 rebuild).
