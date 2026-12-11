@@ -3,7 +3,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { HostWireError } from "@collector/service/host";
+import { HostWireError } from "@collector/service/host-credentials";
 import type { CollectorHostServiceClient } from "@collector/client";
 
 const createHttpHostTransport = vi.fn();
@@ -33,6 +33,7 @@ import {
   createStaticMcpHostSession,
   formatMcpAuthFailure,
   isAuthFailedError,
+  isSafeTransportReconnectError,
 } from "./host-session.js";
 
 function authFailed(message = "Bearer authentication failed") {
@@ -161,5 +162,127 @@ describe("McpHostSession (#826)", () => {
     expect(isAuthFailedError(new Error("Bearer authentication failed"))).toBe(
       false,
     );
+  });
+
+  it("isSafeTransportReconnectError allows fetch failure but not HTTP status", () => {
+    expect(
+      isSafeTransportReconnectError(
+        new HostWireError({
+          layer: "transport",
+          code: "disconnected",
+          message: "fetch failed",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isSafeTransportReconnectError(
+        new HostWireError({
+          layer: "transport",
+          code: "not_connected",
+          message: "HTTP host transport is closed",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isSafeTransportReconnectError(
+        new HostWireError({
+          layer: "transport",
+          code: "disconnected",
+          message: "RPC HTTP 502",
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("HTTP disconnected refreshes client but does not retry the tool", async () => {
+    const dataDir = "/tmp/collector-mcp-session-http-disc";
+    resolveMcpHostEndpoint
+      .mockResolvedValueOnce({
+        baseUrl: "http://127.0.0.1:1",
+        token: "old",
+        dataDir,
+      })
+      .mockResolvedValueOnce({
+        baseUrl: "http://127.0.0.1:2",
+        token: "new",
+        dataDir,
+      });
+
+    const httpDisc = new HostWireError({
+      layer: "transport",
+      code: "disconnected",
+      message: "RPC HTTP 502",
+    });
+    const stale = mockClient({
+      health: vi.fn().mockRejectedValue(httpDisc),
+    });
+    const fresh = mockClient({
+      health: vi.fn().mockResolvedValue({ ok: true }),
+    });
+
+    createHttpHostTransport
+      .mockResolvedValueOnce({ close: vi.fn() })
+      .mockResolvedValueOnce({ close: vi.fn() });
+    createCollectorHostServiceClient
+      .mockReturnValueOnce(stale)
+      .mockReturnValueOnce(fresh);
+
+    const session = await createMcpHostSession({ dataDir });
+    await expect(
+      session.withAuthRetry((client) => client.health()),
+    ).rejects.toMatchObject({ code: "disconnected" });
+    expect(stale.health).toHaveBeenCalledTimes(1);
+    expect(fresh.health).not.toHaveBeenCalled();
+    expect(session.getEndpoint().baseUrl).toBe("http://127.0.0.1:2");
+  });
+
+  it("data-dir only session dials lazily and refreshes on transport disconnect", async () => {
+    const dataDir = "/tmp/collector-mcp-session-port";
+    resolveMcpHostEndpoint
+      .mockResolvedValueOnce({
+        baseUrl: "http://127.0.0.1:1",
+        token: "old",
+        dataDir,
+      })
+      .mockResolvedValueOnce({
+        baseUrl: "http://127.0.0.1:2",
+        token: "new",
+        dataDir,
+      });
+
+    const disconnected = new HostWireError({
+      layer: "transport",
+      code: "disconnected",
+      message: "peer closed",
+    });
+    const stale = mockClient({
+      health: vi.fn().mockRejectedValue(disconnected),
+    });
+    const fresh = mockClient({
+      health: vi.fn().mockResolvedValue({ ok: true, healthy: true }),
+    });
+
+    createHttpHostTransport
+      .mockResolvedValueOnce({ close: vi.fn() })
+      .mockResolvedValueOnce({ close: vi.fn() });
+    createCollectorHostServiceClient
+      .mockReturnValueOnce(stale)
+      .mockReturnValueOnce(fresh);
+
+    const session = await createMcpHostSession({ dataDir });
+    expect(session.canRefreshFromDataDir).toBe(true);
+    expect(createHttpHostTransport).not.toHaveBeenCalled();
+
+    const result = await session.withAuthRetry((client) => client.health());
+    expect(result).toEqual({ ok: true, healthy: true });
+    expect(createHttpHostTransport).toHaveBeenCalledTimes(2);
+    expect(createHttpHostTransport).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        baseUrl: "http://127.0.0.1:2",
+        token: "new",
+      }),
+    );
+    expect(session.getEndpoint().baseUrl).toBe("http://127.0.0.1:2");
   });
 });

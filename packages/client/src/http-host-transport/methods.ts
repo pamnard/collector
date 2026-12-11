@@ -9,6 +9,7 @@ import type {
   ServiceHostHealthResult,
 } from "@collector/service/wire";
 import { hostWireError } from "@collector/service/wire";
+import { mapHttpTransportError } from "./errors.js";
 import { nextId, withTimeout } from "./shared.js";
 import type { CollectorHostTransport, HttpMethodContext } from "./types.js";
 
@@ -20,7 +21,11 @@ function runTimed<T>(
 ): Promise<T> {
   ctx.assertOpen();
   const timeoutMs = requestOptions?.timeoutMs ?? ctx.defaultRequestTimeoutMs;
-  return withTimeout(run(), timeoutMs, label, requestOptions?.signal);
+  return withTimeout(run(), timeoutMs, label, requestOptions?.signal).catch(
+    (error: unknown) => {
+      throw hostWireError(mapHttpTransportError(error));
+    },
+  );
 }
 
 function buildRpcRequestMethod(

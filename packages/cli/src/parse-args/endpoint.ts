@@ -10,7 +10,7 @@ import {
   resolveServiceHostBaseUrl,
   resolveServiceHostToken,
   SERVICE_HOST_TOKEN_ENV,
-} from "@collector/service/host";
+} from "@collector/service/host-credentials";
 import { CliUsageError } from "./types.js";
 
 export type ParsedCliEndpointArgs = {

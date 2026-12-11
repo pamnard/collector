@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { HostWireError } from "@collector/service/host";
+import { HostWireError } from "@collector/service/host-credentials";
 
 const createHttpHostTransport = vi.fn();
 const createCollectorHostServiceClient = vi.fn();

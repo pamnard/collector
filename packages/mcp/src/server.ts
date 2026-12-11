@@ -7,7 +7,7 @@
  */
 
 import type { CollectorHostServiceClient } from "@collector/client";
-import { isHostWireError } from "@collector/service/host";
+import { isHostWireError } from "@collector/service/host-credentials";
 import {
   McpServer,
   type ToolCallback,

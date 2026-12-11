@@ -5,7 +5,7 @@
 
 import type { CollectorHostServiceClient } from "@collector/client";
 import type { ContentType } from "@collector/shared";
-import { SEARCH_PAGE_SIZE } from "@collector/service";
+import { SEARCH_PAGE_SIZE } from "@collector/api";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { COLLECTOR_MCP_TOOL_DEFS } from "./mcp-tool-defs.js";

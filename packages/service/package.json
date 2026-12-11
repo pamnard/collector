@@ -19,6 +19,11 @@
       "types": "./dist/host-entry.d.ts",
       "import": "./dist/host-entry.js"
     },
+    "./host-credentials": {
+      "@collector/source": "./src/host-credentials-entry.ts",
+      "types": "./dist/host-credentials-entry.d.ts",
+      "import": "./dist/host-credentials-entry.js"
+    },
     "./wire": {
       "@collector/source": "./src/wire-entry.ts",
       "types": "./dist/wire-entry.d.ts",
