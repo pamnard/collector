@@ -123,7 +123,8 @@ if [[ ! -x "$NODE_EXTRACT/bin/${NODE_BIN_NAME}" && ! -f "$NODE_EXTRACT/${NODE_BI
   rm -rf "$NODE_EXTRACT"
   mkdir -p "$NODE_EXTRACT"
   if [[ "$IS_WIN" -eq 1 ]]; then
-    unzip -q -o "$NODE_CACHE_DIR/${NODE_ARCHIVE}" -d "$NODE_EXTRACT"
+    # Windows GitHub runners often lack `unzip`; bsdtar extracts .zip.
+    tar -xf "$NODE_CACHE_DIR/${NODE_ARCHIVE}" -C "$NODE_EXTRACT"
     # zip layout: node-vVER-win-x64/node.exe
     INNER="$(find "$NODE_EXTRACT" -maxdepth 2 -name "$NODE_BIN_NAME" | head -1)"
     if [[ -z "$INNER" ]]; then
