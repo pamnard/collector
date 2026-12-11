@@ -10,7 +10,7 @@ import {
 import {
   formatHostConnectFailure,
   isHostWireError,
-} from "@collector/service/host";
+} from "@collector/service/host-credentials";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { tryParseCliHelp } from "./parse-args/commands/help.js";

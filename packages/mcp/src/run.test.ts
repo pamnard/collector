@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
+  defaultServiceHostBaseUrlPath,
   defaultServiceHostTokenPath,
   startServiceHost,
 } from "@collector/service/host";
@@ -92,6 +93,17 @@ describe("runCollectorMcp (#556 / #888 / #900)", () => {
     expect(stdioBridge.client).toBeNull();
   });
 
+  it("returns exit 2 when data-dir path does not exist", async () => {
+    const { stderr, io } = silenceIo();
+    const code = await runCollectorMcp(
+      ["--data-dir", "/tmp/collector-mcp-missing-dir-does-not-exist"],
+      io,
+    );
+    expect(code).toBe(2);
+    expect(stderr.join("\n")).toMatch(/does not exist/i);
+    expect(stdioBridge.client).toBeNull();
+  });
+
   it("returns exit 1 when nothing is listening at base-url", async () => {
     const dataDir = tempDataDir("collector-mcp-run-down-");
     writeFileSync(defaultServiceHostTokenPath(dataDir), "dead-token\n", {
@@ -122,6 +134,48 @@ describe("runCollectorMcp (#556 / #888 / #900)", () => {
       expect(stderr.join("\n")).toMatch(/not running|auth failed/i);
       expect(stdioBridge.client).toBeNull();
     } finally {
+      await host.close();
+    }
+  });
+
+  it("data-dir only serves tools/list while host is down, then succeeds after start", async () => {
+    const dataDir = tempDataDir("collector-mcp-run-lazy-");
+    writeFileSync(defaultServiceHostTokenPath(dataDir), "stale-token\n", {
+      mode: 0o600,
+    });
+    writeFileSync(defaultServiceHostBaseUrlPath(dataDir), "http://127.0.0.1:1\n");
+
+    const mcpClient = new Client({ name: "run-lazy", version: "0.0.1" });
+    const { stderr, io } = silenceIo();
+    const code = await runCollectorMcp(["--data-dir", dataDir], io);
+    expect(code).toBe(0);
+    expect(stderr).toEqual([]);
+    if (stdioBridge.client === null) {
+      throw new Error("expected stdio bridge after lazy data-dir start");
+    }
+    await mcpClient.connect(stdioBridge.client);
+
+    const listed = await mcpClient.listTools();
+    expect(listed.tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["collector_health"]),
+    );
+
+    const down = await mcpClient.callTool({
+      name: "collector_health",
+      arguments: {},
+    });
+    expect(down.isError).toBe(true);
+
+    const host = await startServiceHost({ dataDir, port: 0 });
+    try {
+      const up = await mcpClient.callTool({
+        name: "collector_health",
+        arguments: {},
+      });
+      expect(up.isError).toBeFalsy();
+      expect(mcpText(up)).toMatch(/"ok"\s*:\s*true/);
+    } finally {
+      await mcpClient.close();
       await host.close();
     }
   });

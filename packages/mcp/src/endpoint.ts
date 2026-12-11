@@ -10,7 +10,7 @@ import {
   resolveServiceHostBaseUrl,
   resolveServiceHostToken,
   SERVICE_HOST_TOKEN_ENV,
-} from "@collector/service/host";
+} from "@collector/service/host-credentials";
 
 export class McpEndpointError extends Error {
   constructor(message: string) {
@@ -48,9 +48,23 @@ export function parseMcpEndpointArgs(argv: string[]): ParsedMcpEndpointArgs {
     }
     return value;
   };
-  const baseUrl = read("--base-url") ?? envPath("COLLECTOR_SERVICE_BASE_URL");
-  const dataDir = read("--data-dir") ?? envPath("COLLECTOR_DATA_DIR");
-  const token = read("--token") ?? envPath(SERVICE_HOST_TOKEN_ENV);
+  const baseUrlArg = read("--base-url");
+  const dataDirArg = read("--data-dir");
+  const tokenArg = read("--token");
+
+  // Product Cursor config is `--data-dir` only. Ignore leftover shell env
+  // baseUrl/token so lazy dial and port refresh still re-read data-dir files.
+  if (
+    dataDirArg !== undefined &&
+    baseUrlArg === undefined &&
+    tokenArg === undefined
+  ) {
+    return { dataDir: dataDirArg };
+  }
+
+  const baseUrl = baseUrlArg ?? envPath("COLLECTOR_SERVICE_BASE_URL");
+  const dataDir = dataDirArg ?? envPath("COLLECTOR_DATA_DIR");
+  const token = tokenArg ?? envPath(SERVICE_HOST_TOKEN_ENV);
   return {
     ...(baseUrl === undefined ? {} : { baseUrl }),
     ...(dataDir === undefined ? {} : { dataDir }),

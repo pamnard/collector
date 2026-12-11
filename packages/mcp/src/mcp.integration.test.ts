@@ -59,6 +59,26 @@ describe("MCP endpoint parsing (#556)", () => {
     }
   });
 
+  it("argv --data-dir only ignores leftover COLLECTOR_SERVICE_BASE_URL", () => {
+    const prevBase = process.env.COLLECTOR_SERVICE_BASE_URL;
+    const prevToken = process.env.COLLECTOR_HOST_TOKEN;
+    process.env.COLLECTOR_SERVICE_BASE_URL = "http://127.0.0.1:99";
+    process.env.COLLECTOR_HOST_TOKEN = "stale-env-token";
+    expect(parseMcpEndpointArgs(["--data-dir", "/data"])).toEqual({
+      dataDir: "/data",
+    });
+    if (prevBase === undefined) {
+      delete process.env.COLLECTOR_SERVICE_BASE_URL;
+    } else {
+      process.env.COLLECTOR_SERVICE_BASE_URL = prevBase;
+    }
+    if (prevToken === undefined) {
+      delete process.env.COLLECTOR_HOST_TOKEN;
+    } else {
+      process.env.COLLECTOR_HOST_TOKEN = prevToken;
+    }
+  });
+
   it("resolve requires baseUrl or dataDir baseUrl file", async () => {
     await expect(resolveMcpHostEndpoint({ token: "t" })).rejects.toBeInstanceOf(
       McpEndpointError,
@@ -638,6 +658,54 @@ describe("MCP tools over host HTTP (#556)", () => {
         readFileSync(defaultServiceHostTokenPath(dataDir), "utf8").trim(),
       );
       expect(session.getEndpoint().baseUrl).toBe(host2.baseUrl);
+    } finally {
+      await mcpClient.close();
+      await mcp.close();
+      await session.getClient().close();
+      await host2.close();
+    }
+  });
+
+  it("data-dir session re-reads base-url after host restarts on a new port", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "collector-mcp-port-"));
+    dirs.push(dataDir);
+    const host1 = await startServiceHost({
+      dataDir,
+      host: "127.0.0.1",
+      port: 0,
+    });
+    const session = await createMcpHostSession({ dataDir });
+    const mcp = createCollectorMcpServer(session);
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await mcp.connect(serverTransport);
+    const mcpClient = new Client({ name: "test-port", version: "0.0.0" });
+    await mcpClient.connect(clientTransport);
+
+    const before = await mcpClient.callTool({
+      name: "collector_health",
+      arguments: {},
+    });
+    expect(before.isError).toBeFalsy();
+    const oldBaseUrl = session.getEndpoint().baseUrl;
+
+    await host1.close();
+    const host2 = await startServiceHost({
+      dataDir,
+      host: "127.0.0.1",
+      port: 0,
+    });
+    try {
+      expect(host2.baseUrl).not.toBe(oldBaseUrl);
+      const after = await mcpClient.callTool({
+        name: "collector_health",
+        arguments: {},
+      });
+      expect(after.isError).toBeFalsy();
+      expect(session.getEndpoint().baseUrl).toBe(host2.baseUrl);
+      expect(session.getEndpoint().token).toBe(
+        readFileSync(defaultServiceHostTokenPath(dataDir), "utf8").trim(),
+      );
     } finally {
       await mcpClient.close();
       await mcp.close();

@@ -13,7 +13,8 @@ use desktop_navigation::{
     classify_navigation_url, classify_new_window_url, ExternalOpenDecision,
 };
 use host_runtime::{
-    find_packaged_host_in_roots, resolve_dev_host_cli, resolve_profile_dirs, HostRuntimeError,
+    find_packaged_host_in_roots, is_ephemeral_packaged_runtime, resolve_dev_host_cli,
+    resolve_dev_mcp_cli, resolve_profile_dirs, sync_standalone_mcp_bin, HostRuntimeError,
     PackagedHostRuntime,
 };
 use host_supervisor::{probe_host_ping, HostConnection, HostSupervisor, HostSupervisorError};
@@ -117,7 +118,19 @@ fn get_host_connection_inner(
     let profile = resolve_profile_dirs(&app_data, &app_config)?;
     let packaged = resolve_packaged_runtime(app)?;
     let (node_bin, node_cli) = match packaged {
-        Some(runtime) => (runtime.node_bin, runtime.node_cli),
+        Some(runtime) => {
+            // Best-effort: MCP bin sync must not block the living host.
+            if is_ephemeral_packaged_runtime(&runtime) {
+                if let Err(error) = sync_standalone_mcp_bin(
+                    &runtime,
+                    &profile.data_dir,
+                    env!("CARGO_PKG_VERSION"),
+                ) {
+                    eprintln!("collector_mcp_bin_sync_failed error={error:?}");
+                }
+            }
+            (runtime.node_bin, runtime.node_cli)
+        }
         None => (PathBuf::from("node"), resolve_dev_host_cli()?),
     };
     let supervisor =
@@ -158,13 +171,27 @@ fn get_mcp_stdio_command(app: tauri::AppHandle) -> Result<Option<String>, String
 }
 
 fn get_mcp_stdio_command_inner(app: &tauri::AppHandle) -> Result<Option<String>, AppError> {
-    let Some(runtime) = resolve_packaged_runtime(app)? else {
-        return Ok(None);
+    let app_data = app.path().app_data_dir()?;
+    let app_config = app.path().app_config_dir()?;
+    let profile = resolve_profile_dirs(&app_data, &app_config)?;
+
+    let command_path = match resolve_packaged_runtime(app)? {
+        Some(runtime) => {
+            if is_ephemeral_packaged_runtime(&runtime) {
+                sync_standalone_mcp_bin(&runtime, &profile.data_dir, env!("CARGO_PKG_VERSION"))?
+            } else {
+                runtime.mcp_command
+            }
+        }
+        None => match resolve_dev_mcp_cli() {
+            Ok(path) => path,
+            Err(HostRuntimeError::MissingDevMcpCli(_)) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        },
     };
-    let command = runtime
-        .mcp_command
+    let command = command_path
         .to_str()
-        .ok_or_else(|| AppError::NonUtf8Path(runtime.mcp_command.clone()))?;
+        .ok_or_else(|| AppError::NonUtf8Path(command_path.clone()))?;
     Ok(Some(command.to_owned()))
 }
 

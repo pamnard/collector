@@ -687,6 +687,35 @@ echo "==> smoke: packaged CLI/MCP entrypoints (#258)"
   fi
 )
 
+echo "==> smoke: collector-mcp.js standalone (no node_modules / sharp)"
+(
+  ISOLATED="$(mktemp -d "${TMPDIR:-/tmp}/collector-mcp-isolated.XXXXXX")"
+  cleanup_isolated() { rm -rf "$ISOLATED"; }
+  trap cleanup_isolated EXIT
+  cp -f "$HOST_OUT/${NODE_BIN_NAME}" "$ISOLATED/${NODE_BIN_NAME}"
+  cp -f "$HOST_OUT/collector-mcp.js" "$ISOLATED/collector-mcp.js"
+  chmod +x "$ISOLATED/${NODE_BIN_NAME}" 2>/dev/null || true
+  set +e
+  out_iso="$("$ISOLATED/${NODE_BIN_NAME}" "$ISOLATED/collector-mcp.js" 2>&1)"
+  code_iso=$?
+  set -e
+  if [[ "$code_iso" -eq 0 ]]; then
+    echo "FAIL: isolated collector-mcp.js without endpoint should be non-zero" >&2
+    exit 1
+  fi
+  if grep -qiE 'Cannot find module .*sharp|Cannot find module .*(better-sqlite3|playwright)' <<<"$out_iso"; then
+    echo "FAIL: collector-mcp.js must not require native modules outside the bundle" >&2
+    echo "$out_iso" >&2
+    exit 1
+  fi
+  if ! grep -qE 'Host endpoint required|Service endpoint required|base-url|data-dir|COLLECTOR_SERVICE' <<<"$out_iso"; then
+    echo "FAIL: isolated collector-mcp.js missing endpoint message" >&2
+    echo "$out_iso" >&2
+    exit 1
+  fi
+  echo "    isolated collector-mcp.js OK (no sharp)"
+)
+
 if [[ ! -f "$HOST_OUT/cli.js" ]]; then
   echo "FAIL: missing $HOST_OUT/cli.js" >&2
   exit 1

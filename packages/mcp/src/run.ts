@@ -3,8 +3,9 @@
  * Never opens SQLite; dials an already-running host only.
  */
 
-import { formatHostConnectFailure } from "@collector/service/host";
+import { formatHostConnectFailure } from "@collector/service/host-credentials";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { existsSync } from "node:fs";
 import {
   McpEndpointError,
   parseMcpEndpointArgs,
@@ -17,8 +18,22 @@ export type RunCollectorMcpIo = {
   stderr: (line: string) => void;
 };
 
+function isDataDirOnly(parsed: {
+  baseUrl?: string;
+  dataDir?: string;
+  token?: string;
+}): boolean {
+  return (
+    parsed.token === undefined &&
+    parsed.baseUrl === undefined &&
+    parsed.dataDir !== undefined &&
+    parsed.dataDir.trim() !== ""
+  );
+}
+
 /**
- * Parse args, dial the living host over HTTP, attach stdio MCP transport.
+ * Parse args, dial the living host over HTTP (or lazy for --data-dir only),
+ * attach stdio MCP transport.
  * Returns process exit code (0 = connected and serving; non-zero = failure).
  */
 export async function runCollectorMcp(
@@ -38,9 +53,19 @@ export async function runCollectorMcp(
     return 2;
   }
 
+  if (isDataDirOnly(parsed)) {
+    const dataDir = parsed.dataDir!.trim();
+    if (!existsSync(dataDir)) {
+      io.stderr(`data-dir does not exist: ${dataDir}`);
+      return 2;
+    }
+  }
+
   let session;
   try {
-    session = await createMcpHostSession(parsed);
+    session = await createMcpHostSession(parsed, {
+      lazy: isDataDirOnly(parsed),
+    });
   } catch (error) {
     if (error instanceof McpEndpointError) {
       io.stderr(error.message);
