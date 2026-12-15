@@ -376,8 +376,74 @@ fn run_app() -> Result<(), AppError> {
     Ok(())
 }
 
+/// Default GStreamer feature ranks that disable crash-prone hardware video
+/// decoders on Linux WebKitGTK (vaapi / nvcodec). Software decoders remain.
+pub const LINUX_GST_SAFE_DECODER_RANKS: &str = concat!(
+    "vaapi*:NONE,",
+    "va*:NONE,",
+    "vapostproc:NONE,",
+    "nvh264dec:NONE,",
+    "nvh265dec:NONE,",
+    "nvav1dec:NONE,",
+    "nvvp9dec:NONE"
+);
+
+/// Merge user `GST_PLUGIN_FEATURE_RANK` with safe defaults without overwriting
+/// features the user already ranked.
+pub fn merge_gst_plugin_feature_rank(existing: Option<&str>, defaults: &str) -> String {
+    let mut ranks: Vec<(String, String)> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    let push_pairs = |source: &str, ranks: &mut Vec<(String, String)>, seen: &mut std::collections::HashSet<String>| {
+        for part in source.split(',') {
+            let trimmed = part.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let Some((feature, rank)) = trimmed.split_once(':') else {
+                continue;
+            };
+            let feature = feature.trim();
+            let rank = rank.trim();
+            if feature.is_empty() || rank.is_empty() {
+                continue;
+            }
+            if seen.insert(feature.to_string()) {
+                ranks.push((feature.to_string(), rank.to_string()));
+            }
+        }
+    };
+
+    if let Some(value) = existing {
+        push_pairs(value, &mut ranks, &mut seen);
+    }
+    push_pairs(defaults, &mut ranks, &mut seen);
+
+    ranks
+        .into_iter()
+        .map(|(feature, rank)| format!("{feature}:{rank}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_gstreamer_safe_decoder_ranks() {
+    let existing = std::env::var("GST_PLUGIN_FEATURE_RANK").ok();
+    let merged = merge_gst_plugin_feature_rank(
+        existing.as_deref().filter(|value| !value.trim().is_empty()),
+        LINUX_GST_SAFE_DECODER_RANKS,
+    );
+    // SAFETY: called once from `run()` before any other threads or GStreamer init.
+    unsafe {
+        std::env::set_var("GST_PLUGIN_FEATURE_RANK", merged);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    apply_linux_gstreamer_safe_decoder_ranks();
+
     if let Err(error) = run_app() {
         eprintln!("collector_tauri_run_failed error={error:?}");
         std::process::exit(1);
@@ -408,5 +474,26 @@ mod tests {
             r#"{"painted":true}"#
         );
         Ok(())
+    }
+
+    #[test]
+    fn merge_gst_ranks_uses_defaults_when_unset() {
+        let merged = merge_gst_plugin_feature_rank(None, LINUX_GST_SAFE_DECODER_RANKS);
+        assert!(merged.contains("vaapi*:NONE"));
+        assert!(merged.contains("va*:NONE"));
+        assert!(merged.contains("nvh264dec:NONE"));
+        assert_eq!(merged, LINUX_GST_SAFE_DECODER_RANKS);
+    }
+
+    #[test]
+    fn merge_gst_ranks_keeps_user_overrides_and_adds_missing() {
+        let merged = merge_gst_plugin_feature_rank(
+            Some("vaapi*:PRIMARY,customdec:MAX"),
+            LINUX_GST_SAFE_DECODER_RANKS,
+        );
+        assert!(merged.starts_with("vaapi*:PRIMARY,customdec:MAX"));
+        assert!(merged.contains("vapostproc:NONE"));
+        assert!(merged.contains("nvh264dec:NONE"));
+        assert!(!merged.contains("vaapi*:NONE"));
     }
 }

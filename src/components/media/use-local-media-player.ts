@@ -59,6 +59,24 @@ export function isPlayAbortError(error: unknown): boolean {
   );
 }
 
+/** Browser blocked autoplay without a user gesture — leave paused, do not alert. */
+export function isPlayNotAllowedError(error: unknown): boolean {
+  return error instanceof Error && error.name === "NotAllowedError";
+}
+
+/** Enough buffered data to start playback without stabbing a cold GStreamer pipeline. */
+export function isMediaReadyToPlay(el: HTMLMediaElement): boolean {
+  return el.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
+}
+
+/** Metadata (duration) is known — safe to write `currentTime`. */
+export function isMediaReadyToSeek(el: HTMLMediaElement): boolean {
+  return (
+    el.readyState >= HTMLMediaElement.HAVE_METADATA &&
+    Number.isFinite(el.duration)
+  );
+}
+
 /**
  * Shared playback state for overlay and inline vault media (no native controls).
  */
@@ -75,7 +93,11 @@ export function useLocalMediaPlayer(options: {
   const onPlayingRef = useRef(options.onPlaying);
   onPlayingRef.current = options.onPlaying;
   const autoPlay = options.autoPlay === true;
+  /** Set only when `startPlayback` actually runs for this element. */
   const autoPlayStartedForRef = useRef<HTMLMediaElement | null>(null);
+  /** User/autoplay asked to play; wait for `canplay` / HAVE_FUTURE_DATA. */
+  const playWhenReadyRef = useRef(false);
+  const playInFlightRef = useRef(false);
   const [mediaEpoch, setMediaEpoch] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -110,21 +132,75 @@ export function useLocalMediaPlayer(options: {
     onErrorRef.current?.(message);
   }, []);
 
-  const playMedia = useCallback(
+  const cancelDeferredPlay = useCallback(() => {
+    playWhenReadyRef.current = false;
+    setWaiting(false);
+  }, []);
+
+  const startPlayback = useCallback(
     (el: HTMLMediaElement) => {
-      void el.play().catch((error: unknown) => {
-        if (isPlayAbortError(error)) {
-          return;
-        }
-        reportError(errorMessage(error));
-      });
+      if (playInFlightRef.current) {
+        return;
+      }
+      playWhenReadyRef.current = false;
+      playInFlightRef.current = true;
+      autoPlayStartedForRef.current = el;
+      void el
+        .play()
+        .catch((error: unknown) => {
+          // Stale promise after element swap — ignore entirely.
+          if (mediaRef.current !== el) {
+            return;
+          }
+          if (isPlayAbortError(error)) {
+            // Superseded play must not leave a stuck spinner or lock autoplay
+            // on this element forever.
+            setWaiting(false);
+            setPlaying(false);
+            autoPlayStartedForRef.current = null;
+            return;
+          }
+          if (isPlayNotAllowedError(error)) {
+            setWaiting(false);
+            setPlaying(false);
+            return;
+          }
+          reportError(errorMessage(error));
+        })
+        .finally(() => {
+          // Only the in-flight play for the *current* element may clear the flag;
+          // an older aborted play must not unlock a newer startPlayback.
+          if (mediaRef.current === el) {
+            playInFlightRef.current = false;
+          }
+        });
     },
     [reportError],
+  );
+
+  const playMedia = useCallback(
+    (el: HTMLMediaElement) => {
+      if (playInFlightRef.current) {
+        return;
+      }
+      if (!isMediaReadyToPlay(el)) {
+        playWhenReadyRef.current = true;
+        setWaiting(true);
+        return;
+      }
+      startPlayback(el);
+    },
+    [startPlayback],
   );
 
   const togglePlay = useCallback(() => {
     const el = mediaRef.current;
     if (!el) {
+      return;
+    }
+    if (playWhenReadyRef.current && el.paused) {
+      cancelDeferredPlay();
+      revealControls();
       return;
     }
     if (el.paused) {
@@ -133,12 +209,12 @@ export function useLocalMediaPlayer(options: {
       el.pause();
     }
     revealControls();
-  }, [playMedia, revealControls]);
+  }, [cancelDeferredPlay, playMedia, revealControls]);
 
   const seekTo = useCallback(
     (seconds: number) => {
       const el = mediaRef.current;
-      if (!el || !Number.isFinite(seconds)) {
+      if (!el || !Number.isFinite(seconds) || !isMediaReadyToSeek(el)) {
         return;
       }
       const max = Number.isFinite(el.duration) ? el.duration : seconds;
@@ -219,6 +295,8 @@ export function useLocalMediaPlayer(options: {
     mediaRef.current = el;
     if (el === null) {
       autoPlayStartedForRef.current = null;
+      playWhenReadyRef.current = false;
+      playInFlightRef.current = false;
     }
     setMediaEpoch((value) => value + 1);
   }, []);
@@ -276,6 +354,12 @@ export function useLocalMediaPlayer(options: {
       setVolumeState(el.volume);
       setMuted(el.muted);
     };
+    const onCanPlay = () => {
+      if (!playWhenReadyRef.current) {
+        return;
+      }
+      startPlayback(el);
+    };
 
     el.addEventListener("play", onPlay);
     el.addEventListener("pause", onPause);
@@ -285,19 +369,24 @@ export function useLocalMediaPlayer(options: {
     el.addEventListener("playing", onPlaying);
     el.addEventListener("error", onError);
     el.addEventListener("volumechange", onVolumeChange);
+    el.addEventListener("canplay", onCanPlay);
 
-    let onCanPlay: (() => void) | null = null;
+    // Metadata may already be available (cached / preload) before we bind.
+    if (el.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      onLoadedMetadata();
+    }
+
+    // autoPlay: mark intent only — never lock autoPlayStartedForRef before startPlayback,
+    // so effect rebinds can re-arm canplay without permanently dropping autoplay.
     if (autoPlay && autoPlayStartedForRef.current !== el) {
-      autoPlayStartedForRef.current = el;
-      onCanPlay = () => {
-        playMedia(el);
-      };
-      if (el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-        onCanPlay();
-        onCanPlay = null;
+      playWhenReadyRef.current = true;
+      if (isMediaReadyToPlay(el)) {
+        startPlayback(el);
       } else {
-        el.addEventListener("canplay", onCanPlay, { once: true });
+        setWaiting(true);
       }
+    } else if (playWhenReadyRef.current && isMediaReadyToPlay(el)) {
+      startPlayback(el);
     }
 
     return () => {
@@ -309,9 +398,7 @@ export function useLocalMediaPlayer(options: {
       el.removeEventListener("playing", onPlaying);
       el.removeEventListener("error", onError);
       el.removeEventListener("volumechange", onVolumeChange);
-      if (onCanPlay) {
-        el.removeEventListener("canplay", onCanPlay);
-      }
+      el.removeEventListener("canplay", onCanPlay);
     };
     // volume/muted/rate applied on bind; mediaEpoch rebinds when element changes
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: only rebind on element change
@@ -319,9 +406,9 @@ export function useLocalMediaPlayer(options: {
     autoPlay,
     clearHideTimer,
     mediaEpoch,
-    playMedia,
     reportError,
     revealControls,
+    startPlayback,
   ]);
 
   useEffect(() => {
