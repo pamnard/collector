@@ -378,9 +378,23 @@ export function LocalMediaPlayer({
           <Spinner className="size-8 text-white" />
         </div>
       ) : null}
+      {!playing && !waiting ? (
+        <button
+          type="button"
+          data-testid="media-center-play"
+          aria-label="Смотреть"
+          className="absolute left-1/2 top-1/2 z-[1] flex size-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/65 text-white shadow-lg transition-colors hover:bg-black/80"
+          onClick={(event) => {
+            event.stopPropagation();
+            togglePlay();
+          }}
+        >
+          <Play size={28} className="ml-0.5" />
+        </button>
+      ) : null}
       <div
         className={cn(
-          "absolute inset-x-0 bottom-0 p-3",
+          "absolute inset-x-0 bottom-0 z-[2] p-3",
           isOverlay ? "" : "p-2",
         )}
       >

@@ -65,6 +65,17 @@ function AlertProbe() {
   );
 }
 
+function markVideoReady(video: HTMLVideoElement) {
+  Object.defineProperty(video, "readyState", {
+    configurable: true,
+    get: () => HTMLMediaElement.HAVE_FUTURE_DATA,
+  });
+  Object.defineProperty(video, "duration", {
+    configurable: true,
+    get: () => 120,
+  });
+}
+
 describe("LocalMediaPlayer", () => {
   afterEach(() => {
     cleanup();
@@ -89,9 +100,47 @@ describe("LocalMediaPlayer", () => {
     const video = document.querySelector("video");
     expect(video).toBeTruthy();
     expect(video?.hasAttribute("controls")).toBe(false);
-    expect(screen.getByLabelText("Смотреть")).toBeTruthy();
+    expect(screen.getAllByLabelText("Смотреть").length).toBeGreaterThanOrEqual(
+      1,
+    );
     expect(screen.getByLabelText("Перемотка")).toBeTruthy();
     expect(screen.getByLabelText("Громкость")).toBeTruthy();
+  });
+
+  it("shows center play button while paused and hides it while playing", async () => {
+    const play = vi.fn().mockResolvedValue(undefined);
+    render(
+      <AlertBusProvider>
+        <LocalMediaPlayer
+          src="http://127.0.0.1/clip.mp4"
+          kind="video"
+          variant="overlay"
+          autoPlay={false}
+        />
+      </AlertBusProvider>,
+    );
+    const video = document.querySelector("video");
+    expect(video).toBeTruthy();
+    if (!video) {
+      throw new Error("video missing");
+    }
+    markVideoReady(video);
+    video.play = play;
+    Object.defineProperty(video, "paused", {
+      configurable: true,
+      get: () => true,
+    });
+
+    expect(screen.getByTestId("media-center-play")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("media-center-play"));
+    await waitFor(() => {
+      expect(play).toHaveBeenCalled();
+    });
+    fireEvent.play(video);
+    await waitFor(() => {
+      expect(screen.queryByTestId("media-center-play")).toBeNull();
+    });
   });
 
   it("toggles play via control button", async () => {
@@ -112,13 +161,14 @@ describe("LocalMediaPlayer", () => {
     if (!video) {
       throw new Error("video missing");
     }
+    markVideoReady(video);
     video.play = play;
     video.pause = pause;
     Object.defineProperty(video, "paused", {
       configurable: true,
       get: () => true,
     });
-    fireEvent.click(screen.getByLabelText("Смотреть"));
+    fireEvent.click(screen.getAllByLabelText("Смотреть")[0]!);
     await waitFor(() => {
       expect(play).toHaveBeenCalled();
     });
@@ -179,12 +229,13 @@ describe("LocalMediaPlayer", () => {
     if (!video) {
       throw new Error("video missing");
     }
+    markVideoReady(video);
     video.play = play;
     Object.defineProperty(video, "paused", {
       configurable: true,
       get: () => true,
     });
-    fireEvent.click(screen.getByLabelText("Смотреть"));
+    fireEvent.click(screen.getByTestId("media-center-play"));
     await waitFor(() => {
       expect(play).toHaveBeenCalled();
     });
@@ -208,6 +259,7 @@ describe("LocalMediaPlayer", () => {
     if (!video) {
       throw new Error("video missing");
     }
+    markVideoReady(video);
     video.play = play;
     Object.defineProperty(video, "paused", {
       configurable: true,
