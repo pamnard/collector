@@ -1,106 +1,170 @@
+<div align="center">
+
 # Collector
 
-Offline-first vault for saving and organizing content — articles, images, videos, notes, bookmarks, and more.
+**Your personal, offline-first vault for articles, images, videos, notes, and bookmarks.**
 
-**Tauri desktop shell + local Node domain host.** Files on disk are the source of truth; SQLite powers search and filters.
+[![Release](https://img.shields.io/github/v/release/pamnard/collector?display_name=tag)](https://github.com/pamnard/collector/releases/latest)
+[![CI](https://github.com/pamnard/collector/actions/workflows/ci.yml/badge.svg)](https://github.com/pamnard/collector/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Status
+_Markdown files and media on your disk are the source of truth. A fast local SQLite index powers instant search. Built-in MCP and CLI let your AI tools work directly with your vault._
 
-Product path (`v0.1.44`): vault CRUD, markdown items with YAML frontmatter, folder collections, tags, FTS search, grid/table UI, item detail (including raw markdown source edit), host-served media, MCP/CLI as thin clients of the living host, and GitHub Releases installers with in-app updates.
+[Download](#-install) · [Features](#-features) · [AI & MCP](#-connect-your-ai-tools) · [Development](#-development)
 
-Installers: [GitHub Releases](https://github.com/pamnard/collector/releases/latest).
+</div>
 
-**Updates:** the desktop app checks GitHub Releases (`latest.json`) and can install updates in-app.
+![Collector desktop view](.github/assets/hero.webp)
 
-## How it works
+---
+
+## Why Collector?
+
+Most bookmark managers and read-it-later apps lock your library inside a cloud database or proprietary format. Collector takes a different approach:
+
+- **You own every file.** Every saved item is a plain `.md` file with YAML frontmatter, and its images or videos live right next to it in a `<name>.media/` folder. Browse, back up, or edit your vault with any tool you like.
+- **No fragile database lock-in.** SQLite (`FTS5`) is used purely as a disposable search and filter cache. If the index ever gets out of sync or damaged, Collector rebuilds it automatically from your markdown files.
+- **Capture from the web and mobile.** Pull rich content and media from YouTube, Pinterest, Instagram, Reddit, and X/Twitter, or forward links and files to your own Telegram bot to sync them into your vault.
+- **Built for the AI era.** Collector ships with an official MCP server (`collector-mcp`), a CLI (`collector-cli`), and an Agent Skill so assistants like Claude or Cursor can search, read, and organize your knowledge base safely.
+
+---
+
+## ✨ Features
+
+### Organize & Browse Your Way
+- **Folder collections & tags:** Folders on disk are your collections; tags live directly in YAML frontmatter—no hidden metadata silos.
+- **Grid & Table views:** Switch between a visual masonry-style card grid with cover previews and a dense, sortable table view.
+- **Instant full-text search:** Search across titles, descriptions, tags, URLs, and full markdown bodies powered by local SQLite FTS.
+
+### Read, Write & Render
+- **Rich Markdown viewer:** Full GitHub Flavored Markdown (GFM), KaTeX math formulas, Mermaid diagrams, and syntax-highlighted code blocks.
+- **Source editing:** Inspect and edit raw markdown + frontmatter directly inside the app whenever you need full control.
+- **Local media playback:** Images and videos are stored locally and served by the desktop host—fast and available offline.
+
+### Capture & Sync
+- **Site extractors:** Turn links from **YouTube**, **Pinterest**, **Instagram**, **Reddit**, and **X/Twitter** into clean, self-contained markdown notes with downloaded media.
+- **Telegram sync:** Connect your own Telegram bot to send yourself notes, links, and media on the go and pull them straight into your vault.
+
+| Light theme (Grid) | Table view |
+| :---: | :---: |
+| ![Light theme grid](.github/assets/light-grid.webp) | ![Table view](.github/assets/table-view.webp) |
+
+| Markdown & Mermaid | Articles & Sidecar Media |
+| :---: | :---: |
+| ![Markdown and Mermaid reader](.github/assets/reader-mermaid.webp) | ![Article with sidecar media](.github/assets/reader-media.webp) |
+
+---
+
+## 📥 Install
+
+1. Download the installer for your platform from [GitHub Releases](https://github.com/pamnard/collector/releases/latest):
+   - **Linux:** `.deb` or `.AppImage`
+   - **macOS:** `.dmg`
+   - **Windows:** NSIS installer (`.exe`)
+2. Install and open **Collector**.
+3. Start saving notes, links, and media—everything stays local on your machine.
+
+Collector automatically checks GitHub Releases for signed in-app updates (`latest.json`).
+
+---
+
+## 🤖 Connect Your AI Tools
+
+Packaged installs include **`collector-mcp`** (stdio MCP server) and **`collector-cli`**. Both act as thin clients of the running Collector desktop app, so your AI assistant never touches raw `.md` files or SQLite directly.
+
+Open **Settings → MCP** in the app to copy a ready-to-paste JSON snippet with your exact binary path:
+
+```json
+{
+  "mcpServers": {
+    "collector": {
+      "command": "/path/to/collector-mcp",
+      "args": ["--data-dir", "/path/to/collector-data"]
+    }
+  }
+}
+```
+
+You can also install the companion [Agent Skill](https://agentskills.io/specification) (`skills/collector-vault`) for AI coding agents:
+
+```bash
+npx skills add https://github.com/pamnard/collector --skill collector-vault
+```
+
+---
+
+## 🔧 Architecture & Technical Details
+
+_Everything below is for curious users, power users, and contributors._
+
+### How it works
 
 | Layer | Role |
 |-------|------|
-| Tauri shell | Starts/stops the domain host, opens the WebView UI, native dialogs / opener / updater |
-| Domain host | Sole writer for the vault + SQLite index; HTTP RPC, events, media |
-| MCP / CLI | Thin clients of the same host (stdio MCP for editors) |
-| Vault on disk | Source of truth — markdown documents, media sidecars; tag catalogs are derived from document frontmatter |
-| SQLite index | Disposable cache for search / filters / UI; rebuilt from vault if unhealthy |
+| **Tauri v2 shell** | Supervises the domain host, renders the WebView UI, handles native dialogs, opener, and updater |
+| **Node domain host** | Sole writer for the vault + SQLite index; exposes local HTTP RPC, WebSocket events, and media endpoints |
+| **MCP / CLI** | Thin clients of the living host (stdio MCP for editors and AI agents) |
+| **Vault on disk** | Source of truth — markdown documents (`path-as-id`) and `<name>.media/` sidecars |
+| **SQLite index** | Disposable cache for search, filters, and UI; automatically rebuilt from vault files if unhealthy |
 
-**Items** are vault-relative `.md` paths (path-as-id), not UUID folders. Metadata lives in YAML frontmatter; body is markdown. Per-item media sits in a sibling `note.media/` directory.
+**Data model notes:**
+- **Items** are vault-relative `.md` paths (path-as-id), not UUID folders.
+- **Tags** are derived exclusively from document frontmatter. Aggregated tag lists include only tags currently present on documents (`item_count > 0`).
+- **Collections** map directly to filesystem directories (`folder_path`).
+- **Data directories:** Default data lives under the OS app data directory (`…/com.collector.app/collector`), shown in **Settings → Data directory**. Override with `COLLECTOR_DATA_DIR` and `COLLECTOR_CONFIG_DIR` (see [`.env.example`](.env.example)).
+- **Sole-writer lock:** Only one domain host may open the SQLite index for a given `data-dir`; a second instance exits with code `3`.
 
-**Tags** are derived from document frontmatter names only. Assigning or clearing tag names on an item updates every aggregated list (sidebar, picker, CLI/MCP views). Aggregated lists include only tags that currently appear on documents (`item_count > 0`); orphan catalog rows are omitted. There is no supported API to create, rename, or delete a catalog entry independently of documents, and no list→documents mass rewrite.
-
-**Collections** are filesystem folders (`folder_path` = dirname of the item). There is no favorite / archive model (legacy settings map to “all”).
-
-**Legacy** `items/<uuid>/` vaults are not converted on open. Migrate once with:
+**Legacy vault migration:** `items/<uuid>/` vaults are not converted automatically on open. Migrate once with:
 
 ```bash
 node scripts/migrate-vault-layout.mjs <vault-path>
 ```
 
-## Monorepo
+### Monorepo layout
 
 | Package | Purpose |
 |---------|---------|
-| `packages/shared` | Types, Zod schemas, constants |
-| `packages/db` | SQLite migrations, index health / reset |
-| `packages/core` | Vault filesystem + index operations |
-| `packages/service` | Domain host (HTTP + local dial) |
+| `packages/shared` | Shared types, Zod schemas, constants |
+| `packages/api` | Service API contracts and composition |
+| `packages/db` | SQLite migrations, index health checks and reset |
+| `packages/core` | Vault filesystem and index operations |
+| `packages/service` | Domain host (HTTP/WS server, extractors, sync) |
 | `packages/client` | HTTP/WS client for the host |
 | `packages/cli` / `packages/mcp` | Thin clients of the living host |
 | `src/` | React UI (Vite) |
 | `src-tauri/` | Tauri v2 desktop shell |
 
-## Install (release)
+### CLI usage
 
-1. Download the installer for your OS from [Releases](https://github.com/pamnard/collector/releases/latest).
-2. Install and open Collector.
-3. The shell starts the domain host and opens the UI in one window.
+From a packaged host directory (while the app is running):
 
-Default data lives under the OS app data directory (`…/com.collector.app/collector`). Overrides: `COLLECTOR_DATA_DIR` / `COLLECTOR_CONFIG_DIR`.
+```bash
+./collector-cli --data-dir /path/to/collector-data health
+./collector-mcp --data-dir /path/to/collector-data
+```
 
-## Development
+From a source checkout: run `npm run build:packages`, start `npm run tauri:dev`, then `npx collector-mcp --data-dir …`.
+
+---
+
+## 🛠 Development
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) (LTS)
-- [Rust](https://rustup.rs/) stable
-- Linux: WebKitGTK 4.1 and related packages (see `.github/workflows/release.yml`)
+- **Node.js 22** (pinned for native `better-sqlite3` compatibility)
+- **Rust** (stable toolchain via [rustup](https://rustup.rs/))
+- **Linux:** WebKitGTK 4.1, GTK 3, and GStreamer packages (see [`.github/workflows/release.yml`](.github/workflows/release.yml) for the exact `apt` list)
 
-### Desktop shell + host
+### Run locally
 
 ```bash
 npm install
 npm run tauri:dev
 ```
 
-This builds workspace packages, starts Vite on `:1420`, and launches the Tauri window. The shell spawns the Node domain host (`packages/service/dist/host/cli.js` in monorepo mode) with an ephemeral port and dials it over HTTP/WebSocket.
+This builds workspace packages, starts Vite on `:1420`, and launches the Tauri desktop window.
 
-**Sole-writer:** only one host may open the SQLite index for a given data-dir. A second host on the same data-dir exits with code **3**. On quit the shell asks the host to shut down cleanly (`POST /api/shutdown`) and releases `{data-dir}/collector-service.lock`.
-
-### Data locations
-
-Settings → «Каталог данных» shows the active path once the UI is connected to the host.
-
-## CLI and MCP
-
-Packaged installs ship **`collector-cli`** and **`collector-mcp`** next to the bundled domain host. They are **thin clients** of the living host: leave Collector running, then point tools at `--data-dir` (they read the published base-url + token files).
-
-Settings → MCP shows a ready-to-paste JSON config with the absolute `collector-mcp` path when running inside the desktop app.
-
-```bash
-# from a packaged host tree (data-dir only after the app has published endpoint files)
-./collector-mcp --data-dir /path/to/vault-data
-./collector-cli --data-dir /path/to/vault-data health
-```
-
-Contributors from a checkout: `npm run build:packages`, start `npm run tauri:dev`, then `npx collector-mcp --data-dir …`.
-
-### Agent skill (MCP / CLI)
-
-Operational Agent Skill for vault work through the living host (not for editing this repo’s source): [`skills/collector-vault`](skills/collector-vault). Format: [Agent Skills](https://agentskills.io/specification).
-
-```bash
-npx skills add https://github.com/pamnard/collector --skill collector-vault
-```
-
-## Build and checks
+### Checks
 
 ```bash
 npm run typecheck
@@ -112,18 +176,20 @@ npm run test:service-host-lifecycle
 npm run build
 ```
 
-## Release (maintainers)
+See [CONTRIBUTING.md](CONTRIBUTING.md) for PR guidelines and [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
 
-Before tagging a GitHub release, run the local gate:
+### Release (maintainers)
+
+Run the local verification gate before tagging a release:
 
 ```bash
 npm run verify:release
 ```
 
-This runs typecheck, tests, Rust clippy/tests, host smokes, prepares the packaged Node host, builds Tauri installers, verifies the Linux `.deb`, and smokes the release binary. Implementation: [`scripts/verify-release.sh`](scripts/verify-release.sh).
+Pushing a `v*` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds installers for Linux, macOS, and Windows and creates a draft GitHub Release with `latest.json`. Publish the draft once CI is green.
 
-Tag `v*` on `main` triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) (draft GitHub Release + installers + updater artifacts). Publish the draft when CI is green.
+---
 
-## License
+## 📄 License
 
-MIT
+[MIT](LICENSE)

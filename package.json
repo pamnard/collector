@@ -2,6 +2,26 @@
   "name": "collector",
   "private": true,
   "version": "0.1.44",
+  "description": "Offline-first desktop vault for saving and organizing articles, images, videos, notes, and bookmarks",
+  "license": "MIT",
+  "homepage": "https://github.com/pamnard/collector",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pamnard/collector.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pamnard/collector/issues"
+  },
+  "keywords": [
+    "tauri",
+    "vault",
+    "markdown",
+    "knowledge-base",
+    "bookmarks",
+    "sqlite",
+    "mcp",
+    "offline-first"
+  ],
   "type": "module",
   "workspaces": [
     "packages/*"

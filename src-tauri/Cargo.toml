@@ -3,6 +3,9 @@ name = "collector"
 version = "0.1.44"
 description = "Offline-first desktop vault for articles, images, videos, notes, and bookmarks"
 authors = ["pamnard"]
+license = "MIT"
+repository = "https://github.com/pamnard/collector"
+homepage = "https://github.com/pamnard/collector"
 edition = "2021"
 
 [[bin]]
