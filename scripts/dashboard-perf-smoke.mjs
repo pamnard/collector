@@ -15,8 +15,12 @@
  *   DASHBOARD_PERF_MIN_ITEMS — default 30
  *   DASHBOARD_PERF_ITERATIONS — default 3
  */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { readHostDialFromDataDir } from "./lib/host-token.mjs";
+import { spawnSupervisedHost } from "./lib/supervised-host-harness.mjs";
 
 const STAND_URL = (process.env.WEB_SMOKE_URL?.trim() || "http://127.0.0.1:1420/").replace(
   /\/?$/,
@@ -248,13 +252,16 @@ async function runViewModeSwitch(page, { target, from, to, scenario }) {
   return waitForLatestRun(page);
 }
 
-function resolvePerfSmokeHostConnection() {
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const HOST_CLI = join(ROOT, "packages/service/dist/host/cli.js");
+
+async function resolvePerfSmokeHostConnection() {
   const baseUrlExplicit = process.env.COLLECTOR_SERVICE_BASE_URL?.trim();
   const tokenExplicit =
     process.env.COLLECTOR_HOST_TOKEN?.trim() ||
     process.env.COLLECTOR_SERVICE_HOST_TOKEN?.trim();
   if (baseUrlExplicit && tokenExplicit) {
-    return { baseUrl: baseUrlExplicit, token: tokenExplicit };
+    return { baseUrl: baseUrlExplicit, token: tokenExplicit, cleanup: async () => {} };
   }
 
   const dataDir = process.env.COLLECTOR_DATA_DIR?.trim();
@@ -263,11 +270,29 @@ function resolvePerfSmokeHostConnection() {
       "set COLLECTOR_DATA_DIR or COLLECTOR_SERVICE_BASE_URL + COLLECTOR_HOST_TOKEN for perf smoke host dial",
     );
   }
-  const dial = readHostDialFromDataDir(dataDir);
-  if (!dial) {
-    throw new Error("host baseUrl/token missing under COLLECTOR_DATA_DIR");
-  }
-  return dial;
+
+  const ipcDir = mkdtempSync(join(tmpdir(), "collector-perf-ipc-"));
+  const sockPath =
+    process.platform === "win32"
+      ? `\\\\.\\pipe\\collector-perf-${Date.now()}`
+      : join(ipcDir, "agent.sock");
+  const supervised = await spawnSupervisedHost({
+    cliPath: HOST_CLI,
+    dataDir,
+    agentIpcPath: sockPath,
+    cwd: ROOT,
+  });
+  return {
+    baseUrl: supervised.ready.baseUrl,
+    token: supervised.token,
+    cleanup: async () => {
+      try {
+        await supervised.stop();
+      } finally {
+        rmSync(ipcDir, { recursive: true, force: true });
+      }
+    },
+  };
 }
 
 async function main() {
@@ -278,7 +303,7 @@ async function main() {
     return;
   }
 
-  const hostConnection = resolvePerfSmokeHostConnection();
+  const hostConnection = await resolvePerfSmokeHostConnection();
   const perfUrl = `${STAND_URL}?dashboardPerf=1`;
   const browser = await chromium.launch({ headless: true });
   const collected = [];
@@ -287,7 +312,7 @@ async function main() {
     const page = await browser.newPage();
     await page.addInitScript((connection) => {
       window.__COLLECTOR_PERF_SMOKE_HOST__ = connection;
-    }, hostConnection);
+    }, { baseUrl: hostConnection.baseUrl, token: hostConnection.token });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(perfUrl, { waitUntil: "domcontentloaded", timeout: READY_TIMEOUT_MS });
     await assertShell(page);
@@ -352,6 +377,7 @@ async function main() {
     console.log(JSON.stringify(payload, null, 2));
   } finally {
     await browser.close();
+    await hostConnection.cleanup();
   }
 }
 

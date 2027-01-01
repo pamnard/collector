@@ -4,6 +4,11 @@
  */
 
 export {
+  createAgentIpcTransport,
+  type AgentIpcTransportOptions,
+} from "./node-agent-ipc-transport.js";
+
+export {
   connectCollectorHostService,
   createCollectorHostDashboardSnapshotPort,
   createCollectorHostService,

@@ -13,9 +13,8 @@ use desktop_navigation::{
     classify_navigation_url, classify_new_window_url, ExternalOpenDecision,
 };
 use host_runtime::{
-    find_packaged_host_in_roots, is_ephemeral_packaged_runtime, resolve_dev_host_cli,
-    resolve_dev_mcp_cli, resolve_profile_dirs, sync_standalone_mcp_bin, HostRuntimeError,
-    PackagedHostRuntime,
+    find_packaged_host_in_roots, resolve_dev_host_cli, resolve_dev_mcp_cli, resolve_profile_dirs,
+    resolve_user_shim_bin_dir, sync_standalone_agent_bins, HostRuntimeError, PackagedHostRuntime,
 };
 use host_supervisor::{probe_host_ping, HostConnection, HostSupervisor, HostSupervisorError};
 use tauri::webview::NewWindowResponse;
@@ -115,18 +114,26 @@ fn get_host_connection_inner(
 
     let app_data = app.path().app_data_dir()?;
     let app_config = app.path().app_config_dir()?;
+    let app_cache = app.path().app_cache_dir()?;
     let profile = resolve_profile_dirs(&app_data, &app_config)?;
     let packaged = resolve_packaged_runtime(app)?;
     let (node_bin, node_cli) = match packaged {
         Some(runtime) => {
-            // Best-effort: MCP bin sync must not block the living host.
-            if is_ephemeral_packaged_runtime(&runtime) {
-                if let Err(error) = sync_standalone_mcp_bin(
-                    &runtime,
-                    &profile.data_dir,
-                    env!("CARGO_PKG_VERSION"),
-                ) {
-                    eprintln!("collector_mcp_bin_sync_failed error={error:?}");
+            // Best-effort: agent shim sync must not block the living host.
+            match resolve_user_shim_bin_dir() {
+                Ok(shim_dir) => {
+                    if let Err(error) = sync_standalone_agent_bins(
+                        &runtime,
+                        &app_cache.join("collector"),
+                        &shim_dir,
+                        Some(&profile.data_dir),
+                        env!("CARGO_PKG_VERSION"),
+                    ) {
+                        eprintln!("collector_agent_bin_sync_failed error={error:?}");
+                    }
+                }
+                Err(error) => {
+                    eprintln!("collector_shim_dir_resolve_failed error={error:?}");
                 }
             }
             (runtime.node_bin, runtime.node_cli)
@@ -166,22 +173,31 @@ fn get_host_connection_inner(
 }
 
 #[tauri::command]
-fn get_mcp_stdio_command(app: tauri::AppHandle) -> Result<Option<String>, String> {
-    get_mcp_stdio_command_inner(&app).map_err(|error| error.to_string())
+async fn get_mcp_stdio_command(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    // Async command leaves the native UI thread free; shim sync copies the Node binary.
+    tauri::async_runtime::spawn_blocking(move || {
+        get_mcp_stdio_command_inner(&app).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| format!("mcp stdio command task failed: {error}"))?
 }
 
 fn get_mcp_stdio_command_inner(app: &tauri::AppHandle) -> Result<Option<String>, AppError> {
     let app_data = app.path().app_data_dir()?;
     let app_config = app.path().app_config_dir()?;
+    let app_cache = app.path().app_cache_dir()?;
     let profile = resolve_profile_dirs(&app_data, &app_config)?;
 
     let command_path = match resolve_packaged_runtime(app)? {
         Some(runtime) => {
-            if is_ephemeral_packaged_runtime(&runtime) {
-                sync_standalone_mcp_bin(&runtime, &profile.data_dir, env!("CARGO_PKG_VERSION"))?
-            } else {
-                runtime.mcp_command
-            }
+            let shim_dir = resolve_user_shim_bin_dir()?;
+            sync_standalone_agent_bins(
+                &runtime,
+                &app_cache.join("collector"),
+                &shim_dir,
+                Some(&profile.data_dir),
+                env!("CARGO_PKG_VERSION"),
+            )?
         }
         None => match resolve_dev_mcp_cli() {
             Ok(path) => path,
@@ -439,10 +455,26 @@ fn apply_linux_gstreamer_safe_decoder_ranks() {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn set_process_non_dumpable() {
+    unsafe extern "C" {
+        fn prctl(option: i32, arg2: usize, arg3: usize, arg4: usize, arg5: usize) -> i32;
+    }
+    const PR_SET_DUMPABLE: i32 = 4;
+    // SAFETY: prctl(PR_SET_DUMPABLE, 0) sets only the calling process's dumpable flag.
+    let rc = unsafe { prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) };
+    if rc != 0 {
+        eprintln!("collector_prctl_non_dumpable_failed rc={rc}");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "linux")]
-    apply_linux_gstreamer_safe_decoder_ranks();
+    {
+        set_process_non_dumpable();
+        apply_linux_gstreamer_safe_decoder_ranks();
+    }
 
     if let Err(error) = run_app() {
         eprintln!("collector_tauri_run_failed error={error:?}");

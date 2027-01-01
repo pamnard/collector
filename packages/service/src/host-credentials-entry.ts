@@ -1,33 +1,15 @@
 /**
- * Thin Node entry for MCP/CLI credential resolution.
+ * Thin Node entry for MCP/CLI endpoint resolution and wire error helpers (#1015).
  * Do not import service-host, sharp, or other native host modules here.
  */
 
 export {
-  SERVICE_HOST_TOKEN_ENV,
-  SERVICE_HOST_TOKEN_FILENAME,
-  defaultServiceHostTokenPath,
-  generateServiceHostToken,
-  readServiceHostTokenFile,
-  removeServiceHostTokenFile,
-  resolveServiceHostToken,
-  writeServiceHostTokenFile,
-} from "./host/wire/auth.js";
-
-export {
-  SERVICE_HOST_BASE_URL_ENV,
-  SERVICE_HOST_BASE_URL_FILENAME,
-  defaultServiceHostBaseUrlPath,
-  readServiceHostBaseUrlFile,
-  removeServiceHostBaseUrlFile,
-  resolveServiceHostBaseUrl,
-  writeServiceHostBaseUrlFile,
-  type ResolveServiceHostBaseUrlOptions,
-} from "./host/wire/base-url.js";
+  TEST_AGENT_IPC_PATH_ENV,
+  resolveAgentIpcPath,
+} from "./host/wire/agent-ipc-path.js";
 
 export {
   HostWireError,
-  formatHostConnectFailure,
   getCollectorApiError,
   isHostWireError,
   hostWireError,

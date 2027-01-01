@@ -16,9 +16,9 @@ describe("CollectorHostServiceClient settings/sync/watch (#161 / #163 / #164 / #
 
   it("settings + dashboard snapshot work over HTTP (#161)", async () => {
     const dataDir = mktemp("collector-host-settings-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const client = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
       try {
         const snapshotPort = createCollectorHostDashboardSnapshotPort();
         const settings = await client.settings.ensureAppSettings();
@@ -63,9 +63,9 @@ describe("CollectorHostServiceClient settings/sync/watch (#161 / #163 / #164 / #
 
   it("filesystem sync status get/subscribe work over HTTP (#163)", async () => {
     const dataDir = mktemp("collector-host-sync-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const client = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
       try {
         const seen: VaultIndexSyncStatus[] = [];
         const unsub = client.index.subscribeVaultIndexSyncStatus((status) => {
@@ -96,9 +96,9 @@ describe("CollectorHostServiceClient settings/sync/watch (#161 / #163 / #164 / #
 
   it("watcher orchestration updates index after vault file change (#164)", async () => {
     const dataDir = mktemp("collector-host-watch-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const client = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
       try {
         const active = await client.boot.ensureActiveVault();
         await client.items.queryIndex("all", undefined, {
@@ -157,9 +157,9 @@ describe("CollectorHostServiceClient settings/sync/watch (#161 / #163 / #164 / #
 
   it("settings subscribe + dashboard peek work over HTTP (#241/#329)", async () => {
     const dataDir = mktemp("collector-host-ui-surface-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const client = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
       try {
         const settings = await client.settings.ensureAppSettings();
         expect(client.settings.getAppSettingsSync()).toEqual(settings);
@@ -174,7 +174,7 @@ describe("CollectorHostServiceClient settings/sync/watch (#161 / #163 / #164 / #
         }
         expect(subscribed).toEqual(settings);
 
-        const peer = await connectCollectorHostService(host.baseUrl, { dataDir });
+        const peer = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
         try {
           const patched = await peer.settings.updateAppSettings({
             ...settings,

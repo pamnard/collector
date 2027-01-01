@@ -3,20 +3,17 @@
  * Adapter never opens SQLite — dials startServiceHost only.
  */
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createCollectorHostServiceClient } from "@collector/client";
+import { createAgentIpcTransport } from "@collector/client/node";
 import {
-  createCollectorHostServiceClient,
-  createHttpHostTransport,
-} from "@collector/client";
-import {
-  defaultServiceHostBaseUrlPath,
-  defaultServiceHostTokenPath,
   startServiceHost,
+  TEST_AGENT_IPC_PATH_ENV,
 } from "@collector/service/host";
 import {
   McpEndpointError,
@@ -40,98 +37,49 @@ function expectMcpItemShape(
   expect(value.collection_ids).toBeUndefined();
 }
 
-describe("MCP endpoint parsing (#556)", () => {
-  it("parses --base-url / --data-dir / --token", () => {
-    expect(
-      parseMcpEndpointArgs([
-        "--base-url",
-        "http://127.0.0.1:1",
-        "--data-dir",
-        "/data",
-      ]),
-    ).toEqual({
-      baseUrl: "http://127.0.0.1:1",
-      dataDir: "/data",
-    });
-  });
-
-  it("reads argv and env for baseUrl", () => {
-    const prev = process.env.COLLECTOR_SERVICE_BASE_URL;
-    process.env.COLLECTOR_SERVICE_BASE_URL = "http://127.0.0.1:99";
-    expect(parseMcpEndpointArgs(["--token", "t"])).toEqual({
-      baseUrl: "http://127.0.0.1:99",
-      token: "t",
-    });
-    if (prev === undefined) {
-      delete process.env.COLLECTOR_SERVICE_BASE_URL;
-    } else {
-      process.env.COLLECTOR_SERVICE_BASE_URL = prev;
-    }
-  });
-
-  it("argv --data-dir only ignores leftover COLLECTOR_SERVICE_BASE_URL", () => {
-    const prevBase = process.env.COLLECTOR_SERVICE_BASE_URL;
-    const prevToken = process.env.COLLECTOR_HOST_TOKEN;
-    process.env.COLLECTOR_SERVICE_BASE_URL = "http://127.0.0.1:99";
-    process.env.COLLECTOR_HOST_TOKEN = "stale-env-token";
-    expect(parseMcpEndpointArgs(["--data-dir", "/data"])).toEqual({
-      dataDir: "/data",
-    });
-    if (prevBase === undefined) {
-      delete process.env.COLLECTOR_SERVICE_BASE_URL;
-    } else {
-      process.env.COLLECTOR_SERVICE_BASE_URL = prevBase;
-    }
-    if (prevToken === undefined) {
-      delete process.env.COLLECTOR_HOST_TOKEN;
-    } else {
-      process.env.COLLECTOR_HOST_TOKEN = prevToken;
-    }
-  });
-
-  it("resolve requires baseUrl or dataDir baseUrl file", async () => {
-    await expect(resolveMcpHostEndpoint({ token: "t" })).rejects.toBeInstanceOf(
+describe("MCP endpoint parsing (#556 / #1015)", () => {
+  it("accepts zero flags and rejects legacy --base-url / --data-dir / --token", () => {
+    expect(parseMcpEndpointArgs([])).toEqual({});
+    expect(() => parseMcpEndpointArgs(["--base-url", "http://127.0.0.1:1"])).toThrow(
+      McpEndpointError,
+    );
+    expect(() => parseMcpEndpointArgs(["--data-dir", "/data"])).toThrow(
+      McpEndpointError,
+    );
+    expect(() => parseMcpEndpointArgs(["--token", "t"])).toThrow(
       McpEndpointError,
     );
   });
 
-  it("resolve with dataDir only reads published baseUrl + token files", async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "collector-mcp-endpoint-"));
-    writeFileSync(defaultServiceHostTokenPath(dataDir), "tok\n", "utf8");
-    writeFileSync(
-      defaultServiceHostBaseUrlPath(dataDir),
-      "http://127.0.0.1:4242\n",
-      "utf8",
-    );
+  it("resolveMcpHostEndpoint resolves local agent IPC path", async () => {
+    const prev = process.env[TEST_AGENT_IPC_PATH_ENV];
+    process.env[TEST_AGENT_IPC_PATH_ENV] = "/tmp/collector-mcp-endpoint-test.sock";
     try {
-      await expect(resolveMcpHostEndpoint({ dataDir })).resolves.toEqual({
-        baseUrl: "http://127.0.0.1:4242",
-        token: "tok",
-        dataDir,
+      await expect(resolveMcpHostEndpoint({})).resolves.toEqual({
+        socketPath: "/tmp/collector-mcp-endpoint-test.sock",
       });
     } finally {
-      rmSync(dataDir, { recursive: true, force: true });
+      if (prev === undefined) {
+        delete process.env[TEST_AGENT_IPC_PATH_ENV];
+      } else {
+        process.env[TEST_AGENT_IPC_PATH_ENV] = prev;
+      }
     }
-  });
-
-  it("resolve requires token or dataDir", async () => {
-    await expect(
-      resolveMcpHostEndpoint({ baseUrl: "http://127.0.0.1:1" }),
-    ).rejects.toThrow(/token/i);
   });
 });
 
-async function dialHttpClient(
-  baseUrl: string,
-  dataDir: string,
-  options: { enableEvents?: boolean } = {},
-) {
-  const token = readFileSync(defaultServiceHostTokenPath(dataDir), "utf8").trim();
-  const transport = await createHttpHostTransport({
-    baseUrl,
-    token,
+function tempIpcSocket(dirs: string[]): string {
+  const dir = mkdtempSync(join(tmpdir(), "collector-mcp-ipc-"));
+  dirs.push(dir);
+  return process.platform === "win32"
+    ? `\\\\.\\pipe\\collector-mcp-it-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    : join(dir, "agent.sock");
+}
+
+async function dialAgentClient(socketPath: string) {
+  const transport = await createAgentIpcTransport({
+    socketPath,
     connectTimeoutMs: 2_000,
-    enableEvents: options.enableEvents ?? false,
   });
   return createCollectorHostServiceClient(transport);
 }
@@ -149,8 +97,9 @@ describe("MCP tools over host HTTP (#556)", () => {
   it("health + create/search/delete via MCP tools (no SQLite in adapter)", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-mcp-"));
     dirs.push(dataDir);
-    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0 });
-    const client = await dialHttpClient(host.baseUrl, dataDir);
+    const sockPath = tempIpcSocket(dirs);
+    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0, agentIpcPath: sockPath });
+    const client = await dialAgentClient(sockPath);
     const mcp = createCollectorMcpServer(createStaticMcpHostSession(client));
 
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -295,8 +244,9 @@ describe("MCP tools over host HTTP (#556)", () => {
   it("queryWantedLinkTargets via MCP on empty vault (#595)", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-mcp-wanted-"));
     dirs.push(dataDir);
-    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0 });
-    const client = await dialHttpClient(host.baseUrl, dataDir);
+    const sockPath = tempIpcSocket(dirs);
+    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0, agentIpcPath: sockPath });
+    const client = await dialAgentClient(sockPath);
     const mcp = createCollectorMcpServer(createStaticMcpHostSession(client));
 
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -336,8 +286,9 @@ describe("MCP tools over host HTTP (#556)", () => {
   it("queryBrokenOutgoingLinkSources via MCP on empty vault (#596)", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-mcp-broken-"));
     dirs.push(dataDir);
-    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0 });
-    const client = await dialHttpClient(host.baseUrl, dataDir);
+    const sockPath = tempIpcSocket(dirs);
+    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0, agentIpcPath: sockPath });
+    const client = await dialAgentClient(sockPath);
     const mcp = createCollectorMcpServer(createStaticMcpHostSession(client));
 
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -374,8 +325,9 @@ describe("MCP tools over host HTTP (#556)", () => {
   it("update content_type + tags by name and source round-trip (#351 / #348 / #354)", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-mcp-351-"));
     dirs.push(dataDir);
-    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0 });
-    const client = await dialHttpClient(host.baseUrl, dataDir);
+    const sockPath = tempIpcSocket(dirs);
+    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0, agentIpcPath: sockPath });
+    const client = await dialAgentClient(sockPath);
     const mcp = createCollectorMcpServer(createStaticMcpHostSession(client));
 
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -465,8 +417,9 @@ describe("MCP tools over host HTTP (#556)", () => {
   it("folder list/rename/move/delete via MCP tools (#352)", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-mcp-352-"));
     dirs.push(dataDir);
-    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0 });
-    const client = await dialHttpClient(host.baseUrl, dataDir);
+    const sockPath = tempIpcSocket(dirs);
+    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0, agentIpcPath: sockPath });
+    const client = await dialAgentClient(sockPath);
     const mcp = createCollectorMcpServer(createStaticMcpHostSession(client));
 
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -555,8 +508,9 @@ describe("MCP tools over host HTTP (#556)", () => {
   it("media attach/list/replace/delete/set-cover via MCP tools (#353)", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-mcp-353-"));
     dirs.push(dataDir);
-    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0 });
-    const client = await dialHttpClient(host.baseUrl, dataDir);
+    const sockPath = tempIpcSocket(dirs);
+    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0, agentIpcPath: sockPath });
+    const client = await dialAgentClient(sockPath);
     const mcp = createCollectorMcpServer(createStaticMcpHostSession(client));
 
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -645,45 +599,30 @@ describe("MCP tools over host HTTP (#556)", () => {
     await host.close();
   });
 
-  it("runCollectorMcp fails loud when host is down (#556)", async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "collector-mcp-down-"));
-    dirs.push(dataDir);
-    // Token file present (as if host had run) but nothing listening.
-    const tokenPath = defaultServiceHostTokenPath(dataDir);
-    const { writeFileSync } = await import("node:fs");
-    writeFileSync(tokenPath, "dead-token\n", { mode: 0o600 });
-
+  it("runCollectorMcp rejects legacy flags with exit 2", async () => {
     const stderr: string[] = [];
     const code = await runCollectorMcp(
-      [
-        "--base-url",
-        "http://127.0.0.1:1",
-        "--data-dir",
-        dataDir,
-      ],
+      ["--base-url", "http://127.0.0.1:1"],
       {
         stdout: () => {},
         stderr: (line) => stderr.push(line),
       },
     );
-    expect(code).toBe(1);
-    expect(stderr.join("\n").length).toBeGreaterThan(0);
-    expect(stderr.join("\n")).toMatch(
-      /not running|auth failed|Failed to reach Collector service/i,
-    );
+    expect(code).toBe(2);
+    expect(stderr.join("\n")).toMatch(/no longer supported/i);
   });
 
-  it("data-dir session re-reads token after host restart (#826)", async () => {
+  it("IPC session reconnects automatically after host restart (#826 / #1015)", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-mcp-refresh-"));
     dirs.push(dataDir);
+    const sockPath = tempIpcSocket(dirs);
     const host1 = await startServiceHost({
       dataDir,
       host: "127.0.0.1",
       port: 0,
+      agentIpcPath: sockPath,
     });
-    const listenPort = Number(new URL(host1.baseUrl).port);
-    const session = await createMcpHostSession({ dataDir });
-    expect(session.canRefreshFromDataDir).toBe(true);
+    const session = await createMcpHostSession({ socketPath: sockPath });
     const mcp = createCollectorMcpServer(session);
     const [clientTransport, serverTransport] =
       InMemoryTransport.createLinkedPair();
@@ -698,11 +637,11 @@ describe("MCP tools over host HTTP (#556)", () => {
     expect(before.isError).toBeFalsy();
 
     await host1.close();
-    // Same port → stale Bearer gets HTTP 401 (auth_failed), not connect refused.
     const host2 = await startServiceHost({
       dataDir,
       host: "127.0.0.1",
-      port: listenPort,
+      port: 0,
+      agentIpcPath: sockPath,
     });
     try {
       const after = await mcpClient.callTool({
@@ -715,58 +654,6 @@ describe("MCP tools over host HTTP (#556)", () => {
       ) as { ok?: boolean; healthy?: boolean };
       expect(body.ok).toBe(true);
       expect(body.healthy).toBe(true);
-      expect(session.getEndpoint().token).toBe(
-        readFileSync(defaultServiceHostTokenPath(dataDir), "utf8").trim(),
-      );
-      expect(session.getEndpoint().baseUrl).toBe(host2.baseUrl);
-    } finally {
-      await mcpClient.close();
-      await mcp.close();
-      await session.getClient().close();
-      await host2.close();
-    }
-  });
-
-  it("data-dir session re-reads base-url after host restarts on a new port", async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "collector-mcp-port-"));
-    dirs.push(dataDir);
-    const host1 = await startServiceHost({
-      dataDir,
-      host: "127.0.0.1",
-      port: 0,
-    });
-    const session = await createMcpHostSession({ dataDir });
-    const mcp = createCollectorMcpServer(session);
-    const [clientTransport, serverTransport] =
-      InMemoryTransport.createLinkedPair();
-    await mcp.connect(serverTransport);
-    const mcpClient = new Client({ name: "test-port", version: "0.0.0" });
-    await mcpClient.connect(clientTransport);
-
-    const before = await mcpClient.callTool({
-      name: "collector_health",
-      arguments: {},
-    });
-    expect(before.isError).toBeFalsy();
-    const oldBaseUrl = session.getEndpoint().baseUrl;
-
-    await host1.close();
-    const host2 = await startServiceHost({
-      dataDir,
-      host: "127.0.0.1",
-      port: 0,
-    });
-    try {
-      expect(host2.baseUrl).not.toBe(oldBaseUrl);
-      const after = await mcpClient.callTool({
-        name: "collector_health",
-        arguments: {},
-      });
-      expect(after.isError).toBeFalsy();
-      expect(session.getEndpoint().baseUrl).toBe(host2.baseUrl);
-      expect(session.getEndpoint().token).toBe(
-        readFileSync(defaultServiceHostTokenPath(dataDir), "utf8").trim(),
-      );
     } finally {
       await mcpClient.close();
       await mcp.close();

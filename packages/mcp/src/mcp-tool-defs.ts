@@ -259,7 +259,7 @@ export const COLLECTOR_MCP_TOOL_DEFS = [
     name: "collector_list_item_media",
     description:
       "List media files attached to an item " +
-      "(id, filename, media_type, created_at, absolute_path). " +
+      "(id, filename, media_type, created_at). " +
       "Use each media `id` for replace/delete/set-cover. Cover updates automatically after attach/delete/replace.",
     buildSchema: (p) => ({
       itemId: p.requiredString(ITEM_ID_DESCRIPTION),

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  resolveServiceHostToken,
-  startServiceHost,
-} from "@collector/service/host";
+import { startServiceHost } from "@collector/service/host";
 import {
   useTempDataDirs,
   waitForItemIndexed,
@@ -12,10 +9,10 @@ import { createHttpHostTransport } from "./http-host-transport.js";
 import { createNodeSnapshotPort } from "./node-snapshot-port.js";
 import { createNodeThumbnailPaths } from "./node-thumbnails.js";
 
-async function connectWithThumbnails(baseUrl: string, dataDir: string) {
+async function connectWithThumbnails(baseUrl: string, token: string) {
   const transport = await createHttpHostTransport({
     baseUrl,
-    token: await resolveServiceHostToken({ dataDir }),
+    token,
   });
   const thumbnails = createNodeThumbnailPaths(transport);
   const client = createCollectorHostServiceClient(transport, {
@@ -30,11 +27,11 @@ describe("CollectorHostServiceClient media (#159 / #353 / #922)", () => {
 
   it("media attach/list/delete work over HTTP (#159)", async () => {
     const dataDir = mktemp("collector-host-media-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
       const { client, thumbnails } = await connectWithThumbnails(
         host.baseUrl,
-        dataDir,
+        host.hostToken,
       );
       try {
         const item = await client.items.createItem({
@@ -79,11 +76,11 @@ describe("CollectorHostServiceClient media (#159 / #353 / #922)", () => {
 
   it("media replace keeps stable id over HTTP (#353)", async () => {
     const dataDir = mktemp("collector-host-media-replace-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
       const { client, thumbnails } = await connectWithThumbnails(
         host.baseUrl,
-        dataDir,
+        host.hostToken,
       );
       try {
         const item = await client.items.createItem({

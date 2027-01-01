@@ -82,12 +82,7 @@ export function formatTopLevelHelp(): string {
     .join("\n");
 
   return [
-    "Usage: collector-cli (--base-url <url> | --data-dir <dir>) [--token <secret>] <command> …",
-    "",
-    "Dial / auth flags:",
-    "  --base-url <url>   Service HTTP base URL (or COLLECTOR_SERVICE_BASE_URL)",
-    "  --data-dir <dir>   Data directory for baseUrl / token files (or COLLECTOR_DATA_DIR)",
-    "  --token <secret>   Host token (or COLLECTOR_HOST_TOKEN / token file under --data-dir)",
+    "Usage: collector-cli <command> …",
     "",
     "Commands:",
     commands,

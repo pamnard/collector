@@ -15,13 +15,13 @@ describe("CLI help", () => {
     );
   });
 
-  it("tryParseCliHelp returns top-level help for help / --help without dial flags", () => {
+  it("tryParseCliHelp returns top-level help for help / --help", () => {
     for (const argv of [["help"], ["--help"], ["-h"]] as const) {
       const text = tryParseCliHelp([...argv]);
       expect(text).toBeDefined();
-      expect(text).toContain("--base-url");
-      expect(text).toContain("--data-dir");
-      expect(text).toContain("--token");
+      expect(text).not.toContain("--base-url");
+      expect(text).not.toContain("--data-dir");
+      expect(text).not.toContain("--token");
       for (const name of Object.keys(COMMAND_PARSERS)) {
         expect(text).toContain(name);
       }
@@ -36,14 +36,8 @@ describe("CLI help", () => {
     expect(viaHelp).toContain("search");
   });
 
-  it("tryParseCliHelp ignores dial flags when resolving help", () => {
-    const text = tryParseCliHelp([
-      "--base-url",
-      "http://127.0.0.1:9",
-      "--data-dir",
-      "/tmp/data",
-      "--help",
-    ]);
+  it("tryParseCliHelp returns top-level help with --help", () => {
+    const text = tryParseCliHelp(["--help"]);
     expect(text).toBe(formatTopLevelHelp());
   });
 
@@ -57,8 +51,6 @@ describe("CLI help", () => {
   });
 
   it("tryParseCliHelp returns undefined for normal commands", () => {
-    expect(
-      tryParseCliHelp(["--base-url", "http://127.0.0.1:9", "health"]),
-    ).toBeUndefined();
+    expect(tryParseCliHelp(["health"])).toBeUndefined();
   });
 });

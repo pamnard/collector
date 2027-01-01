@@ -23,7 +23,6 @@ import {
   SERVICE_HOST_EVENTS,
   startServiceHost,
   writeJson,
-  writeServiceHostTokenFile,
   writeUnauthorized,
   type ServiceDomainRuntime,
 } from "@collector/service/host";
@@ -63,7 +62,6 @@ async function startJobsHostWithRuntime(dataDir: string): Promise<{
   await runtime.vaults.ensureActiveVault();
 
   const token = generateServiceHostToken();
-  await writeServiceHostTokenFile(defaultServiceHostTokenPath(dataDir), token);
 
   const eventsHub = createHostHttpEventsHub({ expectedToken: token });
   const domainDispatch = createDomainWireRequestHandler(runtime);
@@ -162,10 +160,10 @@ describe("createHostJobsPort (#630)", () => {
 
   it("getJobStats returns live queue stats over startServiceHost wire", async () => {
     const dataDir = tempDataDir("collector-jobs-port-stats-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
       const client = await connectCollectorHostService(host.baseUrl, {
-        dataDir,
+        token: host.hostToken,
       });
       try {
         const port = client.jobs;

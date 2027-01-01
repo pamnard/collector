@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,8 +10,48 @@ import {
   resolveServiceHostListenPort,
   startServiceHost,
 } from "./service-host.js";
-import { defaultServiceHostTokenPath } from "./wire/auth.js";
-import { defaultServiceHostBaseUrlPath } from "./wire/base-url.js";
+
+function ipcRequest(
+  socketPath: string,
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; json: Record<string, unknown> }> {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const req = http.request(
+      {
+        socketPath,
+        path,
+        method,
+        headers: payload
+          ? {
+              "content-type": "application/json",
+              "content-length": Buffer.byteLength(payload),
+            }
+          : undefined,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            json: JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<
+              string,
+              unknown
+            >,
+          });
+        });
+      },
+    );
+    req.on("error", reject);
+    if (payload) {
+      req.write(payload);
+    }
+    req.end();
+  });
+}
 
 describe("resolveServiceHostListenPort", () => {
   it("defaults to DEFAULT_SERVICE_HOST_PORT (1421)", () => {
@@ -39,25 +80,31 @@ describe("startServiceHost", () => {
     }
   });
 
-  it("opens index DB and answers ping + health over HTTP", async () => {
+  it("keeps credentials in memory, removes legacy files, and exposes scoped agent IPC", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-service-host-"));
     dirs.push(dataDir);
+    const ipcDir = mkdtempSync(join(tmpdir(), "collector-agent-ipc-"));
+    dirs.push(ipcDir);
+    const agentSock =
+      process.platform === "win32"
+        ? `\\\\.\\pipe\\collector-test-${Date.now()}`
+        : join(ipcDir, "agent.sock");
 
-    const host = await startServiceHost({ dataDir, port: 0 });
+    writeFileSync(join(dataDir, "collector-service.host-token"), "stale-token\n");
+    writeFileSync(join(dataDir, "collector-service.base-url"), "http://127.0.0.1:9999\n");
+
+    const host = await startServiceHost({
+      dataDir,
+      port: 0,
+      token: "ephemeral-in-memory-token",
+      agentIpcPath: agentSock,
+    });
     try {
       expect(host.isHealthy()).toBe(true);
       expect(host.port).toBeGreaterThan(0);
-      expect(host.wsEventsUrl).toBe(`${host.baseUrl.replace(/^http/, "ws")}/api/events`);
-
-      const token = readFileSync(
-        defaultServiceHostTokenPath(dataDir),
-        "utf8",
-      ).trim();
-      const publishedBaseUrl = readFileSync(
-        defaultServiceHostBaseUrlPath(dataDir),
-        "utf8",
-      ).trim();
-      expect(publishedBaseUrl).toBe(host.baseUrl);
+      expect(host.hostToken).toBe("ephemeral-in-memory-token");
+      expect(existsSync(join(dataDir, "collector-service.host-token"))).toBe(false);
+      expect(existsSync(join(dataDir, "collector-service.base-url"))).toBe(false);
 
       const ping = await fetch(`${host.baseUrl}/ping`);
       expect(ping.status).toBe(200);
@@ -67,75 +114,45 @@ describe("startServiceHost", () => {
       expect(healthBare.status).toBe(401);
 
       const health = await fetch(`${host.baseUrl}/health`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${host.hostToken}` },
       });
       expect(health.status).toBe(200);
-      expect(await health.json()).toMatchObject({
-        ok: true,
-        status: "healthy",
-        open: true,
-        healthy: true,
+
+      // /api/shutdown is completely removed
+      const shutdown = await fetch(`${host.baseUrl}/api/shutdown`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${host.hostToken}` },
+      });
+      expect(shutdown.status).toBe(404);
+
+      if (process.platform !== "win32") {
+        expect(statSync(agentSock).mode & 0o777).toBe(0o600);
+      }
+
+      // Public IPC serves /health and allowlisted RPC, but rejects internal UI methods.
+      const ipcHealth = await ipcRequest(agentSock, "GET", "/health");
+      expect(ipcHealth.status).toBe(200);
+      expect(ipcHealth.json).toMatchObject({ ok: true, healthy: true });
+
+      const internalAttempt = await ipcRequest(agentSock, "POST", "/api/rpc", {
+        id: "1",
+        method: "getDataDirectory",
+      });
+      expect(internalAttempt.status).toBe(200);
+      expect(internalAttempt.json.error).toMatchObject({
+        layer: "validation",
+        code: "unknown_method",
       });
 
       const ready = formatServiceHostReadyLine(host);
       expect(ready.startsWith(SERVICE_HOST_READY_PREFIX)).toBe(true);
-      expect(JSON.parse(ready.slice(SERVICE_HOST_READY_PREFIX.length))).toEqual({
-        host: host.host,
-        port: host.port,
-        baseUrl: host.baseUrl,
-        wsEventsUrl: host.wsEventsUrl,
-        dataDir: host.layout.dataDir,
-        configDir: host.layout.configDir,
-        indexDbPath: host.layout.indexDbPath,
-        jobsDbPath: host.layout.jobsDbPath,
-      });
+      expect(ready).not.toContain("ephemeral-in-memory-token");
     } finally {
       await host.close();
     }
-    expect(existsSync(defaultServiceHostBaseUrlPath(dataDir))).toBe(false);
-    expect(existsSync(defaultServiceHostTokenPath(dataDir))).toBe(false);
-  });
 
-  it("POST /api/shutdown requires Bearer and closes the host", async () => {
-    const dataDir = mkdtempSync(join(tmpdir(), "collector-service-shutdown-"));
-    dirs.push(dataDir);
-
-    let shutdownCalls = 0;
-    const host = await startServiceHost({
-      dataDir,
-      port: 0,
-      onShutdownRequest: () => {
-        shutdownCalls += 1;
-      },
-    });
-    const token = readFileSync(
-      defaultServiceHostTokenPath(dataDir),
-      "utf8",
-    ).trim();
-
-    const unauthorized = await fetch(`${host.baseUrl}/api/shutdown`, {
-      method: "POST",
-    });
-    expect(unauthorized.status).toBe(401);
-
-    const ok = await fetch(`${host.baseUrl}/api/shutdown`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ ok: true, shuttingDown: true });
-
-    const deadline = Date.now() + 5000;
-    while (
-      Date.now() < deadline &&
-      (existsSync(defaultServiceHostTokenPath(dataDir)) || shutdownCalls === 0)
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    if (process.platform !== "win32") {
+      expect(existsSync(agentSock)).toBe(false);
     }
-    expect(shutdownCalls).toBe(1);
-    expect(existsSync(defaultServiceHostTokenPath(dataDir))).toBe(false);
-    expect(existsSync(defaultServiceHostBaseUrlPath(dataDir))).toBe(false);
-
-    await expect(fetch(`${host.baseUrl}/ping`)).rejects.toThrow();
   });
 });

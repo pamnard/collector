@@ -15,10 +15,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  resolveServiceHostToken,
-  startServiceHost,
-} from "@collector/service/host";
+import { startServiceHost } from "@collector/service/host";
 import { createCollectorHostService } from "../host-collector-client.js";
 import { createHttpHostTransport } from "../http-host-transport.js";
 import { createHostDashboardSnapshotPort } from "./dashboard-snapshot.js";
@@ -69,11 +66,11 @@ describe("createHostDashboardSnapshotPort (#552)", () => {
 
   it("ensure/persist/peek round-trip over startServiceHost wire returns host snapshot fields", async () => {
     const dataDir = tempDataDir("collector-dash-snap-port-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
       const transport = await createHttpHostTransport({
         baseUrl: host.baseUrl,
-        token: await resolveServiceHostToken({ dataDir }),
+        token: host.hostToken,
       });
       try {
         const active = await createCollectorHostService(

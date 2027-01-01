@@ -3,8 +3,6 @@
  * Per-method typeof/PORT_KEYS theater lives in host-ports suites; here we only
  * assert the composite key set + one observable RPC per domain.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { startServiceHost } from "@collector/service/host";
 import { createCollectorHostService } from "./host-collector-client.js";
@@ -32,14 +30,11 @@ describe("CollectorHostService live port smoke (#366 / #922)", () => {
 
   it("one observable RPC per domain port over createCollectorHostService", async () => {
     const dataDir = mktemp("collector-host-ports-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
       const transport = await createHttpHostTransport({
         baseUrl: host.baseUrl,
-        token: readFileSync(
-          join(dataDir, "collector-service.host-token"),
-          "utf8",
-        ).trim(),
+        token: host.hostToken,
       });
       try {
         const service = createCollectorHostService(transport);

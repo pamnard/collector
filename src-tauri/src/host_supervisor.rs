@@ -1,7 +1,7 @@
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -10,8 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 const READY_PREFIX: &str = "COLLECTOR_SERVICE_READY ";
-const HOST_TOKEN_FILE: &str = "collector-service.host-token";
-const SUPERVISOR_PID_ENV: &str = "COLLECTOR_SERVICE_SUPERVISOR_PID";
+const HANDSHAKE_PREFIX: &str = "COLLECTOR_SUPERVISOR_HANDSHAKE ";
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -43,20 +42,15 @@ pub enum HostSupervisorError {
     ReadyTimeout,
     #[error("host stdout closed before READY")]
     ReadyStreamClosed,
-    #[error("host token file is empty: {0}")]
-    EmptyToken(PathBuf),
-    #[error("host shutdown request failed for {url}: {source}")]
-    ShutdownRequest {
-        url: String,
-        #[source]
-        source: Box<ureq::Error>,
-    },
     #[error("host output thread panicked")]
     OutputThreadPanicked,
+    #[error("failed to generate ephemeral host token: {0}")]
+    TokenGeneration(String),
 }
 
 pub struct HostSupervisor {
     child: Child,
+    child_stdin: Option<ChildStdin>,
     connection: HostConnection,
     stdout_thread: Option<JoinHandle<Result<(), std::io::Error>>>,
     stderr_thread: Option<JoinHandle<Result<(), std::io::Error>>>,
@@ -79,6 +73,7 @@ impl HostSupervisor {
             .ok_or_else(|| std::io::Error::other("host log path has no parent"))?;
         std::fs::create_dir_all(log_parent)?;
 
+        let token = generate_ephemeral_token()?;
         let stdout_log = open_log(&log_path)?;
         let stderr_log = open_log(&log_path)?;
         let mut cmd = Command::new(node_bin);
@@ -90,19 +85,30 @@ impl HostSupervisor {
             .arg(config_dir)
             .arg("--port")
             .arg("0")
-            .env(SUPERVISOR_PID_ENV, std::process::id().to_string())
-            .stdin(Stdio::null())
+            .env_remove("NODE_OPTIONS")
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        // Packaged better-sqlite3 / sharp resolve next to cli.js.
+        if !cfg!(debug_assertions) {
+            cmd.env_remove("COLLECTOR_TEST_AGENT_IPC_PATH");
+        }
+        // Packaged better-sqlite3 / sharp / host_os_native resolve next to cli.js.
         if let Some(cli_dir) = node_cli.parent() {
             cmd.current_dir(cli_dir);
         }
         let mut child = cmd.spawn()?;
 
+        let mut child_stdin = match child.stdin.take() {
+            Some(stdin) => stdin,
+            None => {
+                terminate_spawned_child(&mut child, None, None);
+                return Err(std::io::Error::other("host stdin was not piped").into());
+            }
+        };
         let stdout = match child.stdout.take() {
             Some(stdout) => stdout,
             None => {
+                drop(child_stdin);
                 terminate_spawned_child(&mut child, None, None);
                 return Err(std::io::Error::other("host stdout was not piped").into());
             }
@@ -110,11 +116,13 @@ impl HostSupervisor {
         let stderr = match child.stderr.take() {
             Some(stderr) => stderr,
             None => {
+                drop(child_stdin);
                 drop(stdout);
                 terminate_spawned_child(&mut child, None, None);
                 return Err(std::io::Error::other("host stderr was not piped").into());
             }
         };
+
         let (ready_sender, ready_receiver) = mpsc::channel();
         let stdout_thread = Some(spawn_stdout_tee(stdout, stdout_log, ready_sender));
         let stderr_thread = Some(std::thread::spawn(move || {
@@ -124,28 +132,31 @@ impl HostSupervisor {
             log.flush()
         }));
 
+        let handshake_line = format!(
+            "{HANDSHAKE_PREFIX}{}\n",
+            serde_json::json!({ "version": 1, "token": token })
+        );
+        if let Err(error) = child_stdin
+            .write_all(handshake_line.as_bytes())
+            .and_then(|()| child_stdin.flush())
+        {
+            drop(child_stdin);
+            terminate_spawned_child(&mut child, stdout_thread, stderr_thread);
+            return Err(error.into());
+        }
+
         let ready = match wait_for_ready(&mut child, &ready_receiver, READY_TIMEOUT) {
             Ok(payload) => payload,
             Err(error) => {
+                drop(child_stdin);
                 terminate_spawned_child(&mut child, stdout_thread, stderr_thread);
                 return Err(error);
-            }
-        };
-        let token_path = data_dir.join(HOST_TOKEN_FILE);
-        let token = match std::fs::read_to_string(&token_path) {
-            Ok(value) if !value.trim().is_empty() => value.trim().to_owned(),
-            Ok(_) => {
-                terminate_spawned_child(&mut child, stdout_thread, stderr_thread);
-                return Err(HostSupervisorError::EmptyToken(token_path));
-            }
-            Err(error) => {
-                terminate_spawned_child(&mut child, stdout_thread, stderr_thread);
-                return Err(error.into());
             }
         };
 
         Ok(Self {
             child,
+            child_stdin: Some(child_stdin),
             connection: HostConnection {
                 base_url: ready.base_url,
                 ws_events_url: ready.ws_events_url,
@@ -171,26 +182,26 @@ impl HostSupervisor {
         if self.stop_completed {
             return Ok(());
         }
+        // Closing parent stdin triggers clean shutdown (`supervisor-eof`) in the host.
+        drop(self.child_stdin.take());
         if self.child.try_wait()?.is_some() {
             self.join_output_threads()?;
             self.stop_completed = true;
             return Ok(());
         }
 
-        let shutdown_error = self.request_shutdown().err();
+        let grace = timeout.min(Duration::from_secs(2));
+        if self.wait_until(grace)? {
+            self.join_output_threads()?;
+            self.stop_completed = true;
+            return Ok(());
+        }
+
         #[cfg(unix)]
         signal_sigterm(self.child.id());
-        self.wait_or_kill(timeout)?;
+        self.wait_or_kill(timeout.saturating_sub(grace))?;
         self.join_output_threads()?;
         self.stop_completed = true;
-
-        // Shutdown HTTP may fail after the host already exited — treat that as success.
-        if let Some(error) = shutdown_error {
-            if self.child.try_wait()?.is_some() {
-                return Ok(());
-            }
-            return Err(error);
-        }
         Ok(())
     }
 
@@ -204,34 +215,15 @@ impl HostSupervisor {
         Ok(())
     }
 
-    fn request_shutdown(&self) -> Result<(), HostSupervisorError> {
-        let url = format!("{}/api/shutdown", self.connection.base_url);
-        let authorization = format!("Bearer {}", self.connection.token);
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(2))
-            .timeout_read(Duration::from_secs(2))
-            .timeout_write(Duration::from_secs(2))
-            .build();
-        agent
-            .post(&url)
-            .set("Authorization", &authorization)
-            .call()
-            .map_err(|source| HostSupervisorError::ShutdownRequest {
-                url,
-                source: Box::new(source),
-            })?;
-        Ok(())
-    }
-
-    fn wait_or_kill(&mut self, timeout: Duration) -> Result<(), HostSupervisorError> {
+    fn wait_until(&mut self, timeout: Duration) -> Result<bool, HostSupervisorError> {
         let deadline = Instant::now() + timeout;
         loop {
             if self.child.try_wait()?.is_some() {
-                return Ok(());
+                return Ok(true);
             }
             let now = Instant::now();
             if now >= deadline {
-                return self.kill();
+                return Ok(false);
             }
             std::thread::sleep(
                 deadline
@@ -239,6 +231,13 @@ impl HostSupervisor {
                     .min(Duration::from_millis(25)),
             );
         }
+    }
+
+    fn wait_or_kill(&mut self, timeout: Duration) -> Result<(), HostSupervisorError> {
+        if self.wait_until(timeout)? {
+            return Ok(());
+        }
+        self.kill()
     }
 
     fn join_output_threads(&mut self) -> Result<(), HostSupervisorError> {
@@ -272,6 +271,60 @@ pub fn probe_host_ping(base_url: &str) -> bool {
     }
 }
 
+fn generate_ephemeral_token() -> Result<String, HostSupervisorError> {
+    let mut bytes = [0u8; 32];
+    fill_random_bytes(&mut bytes)?;
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{byte:02x}");
+    }
+    Ok(hex)
+}
+
+#[cfg(unix)]
+fn fill_random_bytes(buf: &mut [u8]) -> Result<(), HostSupervisorError> {
+    let mut file = File::open("/dev/urandom")
+        .map_err(|err| HostSupervisorError::TokenGeneration(err.to_string()))?;
+    file.read_exact(buf)
+        .map_err(|err| HostSupervisorError::TokenGeneration(err.to_string()))?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn fill_random_bytes(buf: &mut [u8]) -> Result<(), HostSupervisorError> {
+    #[link(name = "bcrypt")]
+    unsafe extern "system" {
+        fn BCryptGenRandom(
+            h_algorithm: *mut core::ffi::c_void,
+            pb_buffer: *mut u8,
+            cb_buffer: u32,
+            dw_flags: u32,
+        ) -> i32;
+    }
+    const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 0x0000_0002;
+    let Ok(len) = u32::try_from(buf.len()) else {
+        return Err(HostSupervisorError::TokenGeneration(
+            "buffer too large".to_owned(),
+        ));
+    };
+    // SAFETY: valid mutable buffer of `len` bytes with system-preferred RNG flag.
+    let status = unsafe {
+        BCryptGenRandom(
+            core::ptr::null_mut(),
+            buf.as_mut_ptr(),
+            len,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status < 0 {
+        return Err(HostSupervisorError::TokenGeneration(format!(
+            "BCryptGenRandom failed: {status}"
+        )));
+    }
+    Ok(())
+}
+
 fn parse_ready_line(line: &str) -> Result<Option<ReadyPayload>, HostSupervisorError> {
     let Some(payload) = line.trim_end().strip_prefix(READY_PREFIX) else {
         return Ok(None);
@@ -302,25 +355,25 @@ fn spawn_stdout_tee(
                 }
                 return log.flush();
             }
+            if !ready_sent {
+                match parse_ready_line(&line) {
+                    Ok(Some(payload)) => {
+                        let _send_result = ready_sender.send(Ok(payload));
+                        ready_sent = true;
+                        // Keep internal READY endpoints out of the on-disk log.
+                        continue;
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        let _send_result = ready_sender.send(Err(error));
+                        ready_sent = true;
+                        continue;
+                    }
+                }
+            }
             log.write_all(line.as_bytes())?;
-            // Flush only until READY (and on EOF below). Per-line flush after that
-            // is needless sync I/O under a chatty host.
             if !ready_sent {
                 log.flush()?;
-            }
-            if ready_sent {
-                continue;
-            }
-            match parse_ready_line(&line) {
-                Ok(Some(payload)) => {
-                    let _send_result = ready_sender.send(Ok(payload));
-                    ready_sent = true;
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    let _send_result = ready_sender.send(Err(error));
-                    ready_sent = true;
-                }
             }
         }
     })
@@ -407,6 +460,16 @@ fn signal_sigterm(pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generates_distinct_64_char_hex_tokens() -> Result<(), Box<dyn std::error::Error>> {
+        let a = generate_ephemeral_token()?;
+        let b = generate_ephemeral_token()?;
+        assert_eq!(a.len(), 64);
+        assert_eq!(b.len(), 64);
+        assert_ne!(a, b);
+        Ok(())
+    }
 
     #[test]
     fn parses_host_ready_line() -> Result<(), Box<dyn std::error::Error>> {

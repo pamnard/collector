@@ -1,22 +1,14 @@
 /**
- * runCollectorMcp against a live host + real createCollectorMcpServer (#900).
- *
- * MIXED: only StdioServerTransport is substituted with an in-process
- * InMemoryTransport pair — process stdin/stdout cannot be owned under Vitest.
- * Dial, session, tool registration, and host RPC stay real.
+ * runCollectorMcp against a live host + real createCollectorMcpServer (#900 / #1015).
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import {
-  defaultServiceHostBaseUrlPath,
-  defaultServiceHostTokenPath,
-  startServiceHost,
-} from "@collector/service/host";
+import { startServiceHost, TEST_AGENT_IPC_PATH_ENV } from "@collector/service/host";
 import { runCollectorMcp } from "./run.js";
 
 const stdioBridge: { client: InMemoryTransport | null } = { client: null };
@@ -30,7 +22,6 @@ vi.mock("@modelcontextprotocol/sdk/server/stdio.js", async () => {
       constructor() {
         const [client, server] = Memory.createLinkedPair();
         stdioBridge.client = client;
-        // Returning an object from a constructor replaces `this`.
         return server;
       }
     },
@@ -38,18 +29,24 @@ vi.mock("@modelcontextprotocol/sdk/server/stdio.js", async () => {
 });
 
 const dirs: string[] = [];
+const prevIpcEnv = process.env[TEST_AGENT_IPC_PATH_ENV];
 
 afterEach(() => {
   stdioBridge.client = null;
+  if (prevIpcEnv === undefined) {
+    delete process.env[TEST_AGENT_IPC_PATH_ENV];
+  } else {
+    process.env[TEST_AGENT_IPC_PATH_ENV] = prevIpcEnv;
+  }
   for (const dir of dirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-function tempDataDir(prefix: string): string {
-  const dataDir = mkdtempSync(join(tmpdir(), prefix));
-  dirs.push(dataDir);
-  return dataDir;
+function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  dirs.push(dir);
+  return dir;
 }
 
 function silenceIo() {
@@ -73,163 +70,117 @@ function mcpText(result: { content: unknown }): string {
   return block.text;
 }
 
-describe("runCollectorMcp (#556 / #888 / #900)", () => {
-  it("returns exit 2 on usage errors without dialing", async () => {
-    const { stderr, io } = silenceIo();
-    const code = await runCollectorMcp([], io);
-    expect(code).toBe(2);
-    expect(stderr.join("\n")).toMatch(/base-url|data-dir|token/i);
-    expect(stdioBridge.client).toBeNull();
-  });
-
-  it("returns exit 2 when baseUrl set but token source missing", async () => {
-    const { stderr, io } = silenceIo();
-    const code = await runCollectorMcp(
+describe("runCollectorMcp (#556 / #888 / #900 / #1015)", () => {
+  it("rejects legacy connection flags with exit 2", async () => {
+    for (const argv of [
+      ["--data-dir", "/tmp/x"],
       ["--base-url", "http://127.0.0.1:9"],
-      io,
-    );
-    expect(code).toBe(2);
-    expect(stderr.join("\n")).toMatch(/token/i);
-    expect(stdioBridge.client).toBeNull();
-  });
-
-  it("returns exit 2 when data-dir path does not exist", async () => {
-    const { stderr, io } = silenceIo();
-    const code = await runCollectorMcp(
-      ["--data-dir", "/tmp/collector-mcp-missing-dir-does-not-exist"],
-      io,
-    );
-    expect(code).toBe(2);
-    expect(stderr.join("\n")).toMatch(/does not exist/i);
-    expect(stdioBridge.client).toBeNull();
-  });
-
-  it("returns exit 1 when nothing is listening at base-url", async () => {
-    const dataDir = tempDataDir("collector-mcp-run-down-");
-    writeFileSync(defaultServiceHostTokenPath(dataDir), "dead-token\n", {
-      mode: 0o600,
-    });
-    const { stderr, io } = silenceIo();
-    const code = await runCollectorMcp(
-      ["--base-url", "http://127.0.0.1:1", "--data-dir", dataDir],
-      io,
-    );
-    expect(code).toBe(1);
-    expect(stderr.join("\n")).toMatch(
-      /not running|auth failed|Failed to reach Collector service/i,
-    );
-    expect(stdioBridge.client).toBeNull();
-  });
-
-  it("returns exit 1 on auth failure against a live host", async () => {
-    const dataDir = tempDataDir("collector-mcp-run-auth-");
-    const host = await startServiceHost({ dataDir, port: 0 });
-    try {
+      ["--token", "secret"],
+    ]) {
       const { stderr, io } = silenceIo();
-      const code = await runCollectorMcp(
-        ["--base-url", host.baseUrl, "--token", "wrong-token"],
-        io,
-      );
-      expect(code).toBe(1);
-      expect(stderr.join("\n")).toMatch(/not running|auth failed/i);
+      const code = await runCollectorMcp(argv, io);
+      expect(code).toBe(2);
+      expect(stderr.join("\n")).toMatch(/no longer supported/i);
       expect(stdioBridge.client).toBeNull();
-    } finally {
-      await host.close();
     }
   });
 
-  it("data-dir only serves tools/list while host is down, then succeeds after start", async () => {
-    const dataDir = tempDataDir("collector-mcp-run-lazy-");
-    writeFileSync(defaultServiceHostTokenPath(dataDir), "stale-token\n", {
-      mode: 0o600,
-    });
-    writeFileSync(defaultServiceHostBaseUrlPath(dataDir), "http://127.0.0.1:1\n");
+  it("starts lazily with zero flags when Collector is closed and reports Collector is not running on tool call", async () => {
+    const ipcDir = tempDir("collector-mcp-down-");
+    process.env[TEST_AGENT_IPC_PATH_ENV] =
+      process.platform === "win32"
+        ? `\\\\.\\pipe\\collector-mcp-down-${Date.now()}`
+        : join(ipcDir, "missing.sock");
 
-    const mcpClient = new Client({ name: "run-lazy", version: "0.0.1" });
-    const { stderr, io } = silenceIo();
-    const code = await runCollectorMcp(["--data-dir", dataDir], io);
+    const { io } = silenceIo();
+    const code = await runCollectorMcp([], io);
     expect(code).toBe(0);
-    expect(stderr).toEqual([]);
-    if (stdioBridge.client === null) {
-      throw new Error("expected stdio bridge after lazy data-dir start");
-    }
-    await mcpClient.connect(stdioBridge.client);
+    expect(stdioBridge.client).not.toBeNull();
 
-    const listed = await mcpClient.listTools();
-    expect(listed.tools.map((t) => t.name)).toEqual(
-      expect.arrayContaining(["collector_health"]),
-    );
-
-    const down = await mcpClient.callTool({
-      name: "collector_health",
-      arguments: {},
-    });
-    expect(down.isError).toBe(true);
-
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const mcpClient = new Client({ name: "test", version: "0.1.0" });
+    await mcpClient.connect(stdioBridge.client!);
     try {
-      const up = await mcpClient.callTool({
+      const tools = await mcpClient.listTools();
+      expect(tools.tools.some((t) => t.name === "collector_health")).toBe(true);
+
+      const healthRes = await mcpClient.callTool({
         name: "collector_health",
         arguments: {},
       });
-      expect(up.isError).toBeFalsy();
-      expect(mcpText(up)).toMatch(/"ok"\s*:\s*true/);
+      expect(healthRes.isError).toBe(true);
+      expect(mcpText(healthRes)).toBe("Collector is not running");
     } finally {
       await mcpClient.close();
-      await host.close();
     }
   });
 
-  it("dials a live host, serves real MCP tools, returns 0", async () => {
-    const dataDir = tempDataDir("collector-mcp-run-ok-");
-    const host = await startServiceHost({ dataDir, port: 0 });
-    const mcpClient = new Client({ name: "run-test", version: "0.0.1" });
+  it("connects with zero flags to live host IPC and strips absolute_path from media", async () => {
+    const dataDir = tempDir("collector-mcp-live-data-");
+    const ipcDir = tempDir("collector-mcp-live-ipc-");
+    const sockPath =
+      process.platform === "win32"
+        ? `\\\\.\\pipe\\collector-mcp-live-${Date.now()}`
+        : join(ipcDir, "agent.sock");
+    process.env[TEST_AGENT_IPC_PATH_ENV] = sockPath;
+
+    const host = await startServiceHost({
+      dataDir,
+      port: 0,
+      agentIpcPath: sockPath,
+    });
     try {
-      const { stderr, io } = silenceIo();
-      const code = await runCollectorMcp(
-        ["--base-url", host.baseUrl, "--data-dir", dataDir],
-        io,
-      );
+      const { io } = silenceIo();
+      const code = await runCollectorMcp([], io);
       expect(code).toBe(0);
-      expect(stderr).toEqual([]);
 
-      if (stdioBridge.client === null) {
-        throw new Error(
-          "expected StdioServerTransport bridge client after successful run",
-        );
+      const mcpClient = new Client({ name: "test", version: "0.1.0" });
+      await mcpClient.connect(stdioBridge.client!);
+      try {
+        const health = await mcpClient.callTool({
+          name: "collector_health",
+          arguments: {},
+        });
+        expect(health.isError).not.toBe(true);
+        expect(JSON.parse(mcpText(health))).toMatchObject({
+          ok: true,
+          healthy: true,
+        });
+
+        const created = await mcpClient.callTool({
+          name: "collector_create_item",
+          arguments: {
+            title: "IPC MCP Note",
+            content_type: "note",
+            content: "hello",
+          },
+        });
+        const item = JSON.parse(mcpText(created)) as { id: string };
+
+        const attached = await mcpClient.callTool({
+          name: "collector_attach_media",
+          arguments: {
+            itemId: item.id,
+            filename: "sample.png",
+            dataBase64:
+              "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+          },
+        });
+        const media = JSON.parse(mcpText(attached)) as Record<string, unknown>;
+        expect(media).not.toHaveProperty("absolute_path");
+
+        const listed = await mcpClient.callTool({
+          name: "collector_list_item_media",
+          arguments: { itemId: item.id },
+        });
+        const listedArr = JSON.parse(mcpText(listed)) as Array<
+          Record<string, unknown>
+        >;
+        expect(listedArr).toHaveLength(1);
+        expect(listedArr[0]).not.toHaveProperty("absolute_path");
+      } finally {
+        await mcpClient.close();
       }
-      await mcpClient.connect(stdioBridge.client);
-
-      const listed = await mcpClient.listTools();
-      const toolNames = listed.tools.map((t) => t.name);
-      expect(toolNames).toEqual(
-        expect.arrayContaining(["collector_health", "collector_create_item"]),
-      );
-
-      const health = await mcpClient.callTool({
-        name: "collector_health",
-        arguments: {},
-      });
-      expect(health.isError).toBeFalsy();
-      expect(mcpText(health)).toMatch(/"ok"\s*:\s*true/);
-
-      const created = await mcpClient.callTool({
-        name: "collector_create_item",
-        arguments: {
-          title: "run.test wire",
-          content_type: "note",
-          content: "from real run path",
-        },
-      });
-      expect(created.isError).toBeFalsy();
-      const createdBody = JSON.parse(mcpText(created)) as {
-        id: string;
-        title: string;
-      };
-      expect(createdBody.title).toBe("run.test wire");
-      expect(createdBody.id.length).toBeGreaterThan(0);
     } finally {
-      await mcpClient.close();
       await host.close();
     }
   });

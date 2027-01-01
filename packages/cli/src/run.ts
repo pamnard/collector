@@ -3,21 +3,25 @@
  * Never opens SQLite — dials the running local host only.
  */
 
+import { createCollectorHostServiceClient } from "@collector/client";
+import { createAgentIpcTransport } from "@collector/client/node";
 import {
-  createCollectorHostServiceClient,
-  createHttpHostTransport,
-} from "@collector/client";
-import {
-  formatHostConnectFailure,
   isHostWireError,
+  resolveAgentIpcPath,
 } from "@collector/service/host-credentials";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { tryParseCliHelp } from "./parse-args/commands/help.js";
-import { resolveCliHostEndpoint } from "./parse-args/endpoint.js";
 import { CliUsageError, parseCliArgs, type ParsedCliArgs } from "./parse-args.js";
 
 export { parseCliArgs, CliUsageError };
+
+function stripMediaPath<T extends object>(record: T): Omit<T, "absolute_path"> {
+  const { absolute_path: _removed, ...rest } = record as T & {
+    absolute_path?: unknown;
+  };
+  return rest;
+}
 
 export async function runCollectorCli(
   argv: string[],
@@ -41,26 +45,22 @@ export async function runCollectorCli(
     return 2;
   }
 
-  let endpoint: Awaited<ReturnType<typeof resolveCliHostEndpoint>>;
-  try {
-    endpoint = await resolveCliHostEndpoint(args);
-  } catch (error) {
-    const message =
-      error instanceof CliUsageError ? error.message : String(error);
-    io.stderr(message);
-    return 2;
-  }
-
   let client;
   try {
-    const transport = await createHttpHostTransport({
-      baseUrl: endpoint.baseUrl,
-      token: endpoint.token,
+    const transport = await createAgentIpcTransport({
+      socketPath: resolveAgentIpcPath(),
       connectTimeoutMs: 2_000,
     });
     client = createCollectorHostServiceClient(transport);
   } catch (error) {
-    io.stderr(formatHostConnectFailure(error, endpoint.baseUrl));
+    if (
+      isHostWireError(error) &&
+      (error.code === "not_connected" || error.code === "disconnected")
+    ) {
+      io.stderr("Collector is not running");
+      return 1;
+    }
+    io.stderr(error instanceof Error ? error.message : String(error));
     return 1;
   }
 
@@ -211,7 +211,7 @@ export async function runCollectorCli(
     }
     if (cmd.name === "list-item-media") {
       const media = await client.media.listItemMedia(cmd.itemId);
-      io.stdout(JSON.stringify(media, null, 2));
+      io.stdout(JSON.stringify(media.map(stripMediaPath), null, 2));
       return 0;
     }
     if (cmd.name === "attach-media") {
@@ -220,7 +220,14 @@ export async function runCollectorCli(
       const attached = await client.media.attachMediaFiles(cmd.itemId, [
         { name: filename, bytes: data },
       ]);
-      io.stdout(JSON.stringify(attached[0] ?? attached, null, 2));
+      const first = attached[0];
+      io.stdout(
+        JSON.stringify(
+          first ? stripMediaPath(first) : attached.map(stripMediaPath),
+          null,
+          2,
+        ),
+      );
       return 0;
     }
     if (cmd.name === "replace-media") {
@@ -234,7 +241,7 @@ export async function runCollectorCli(
           bytes: data,
         },
       );
-      io.stdout(JSON.stringify(replaced, null, 2));
+      io.stdout(JSON.stringify(stripMediaPath(replaced), null, 2));
       return 0;
     }
     if (cmd.name === "delete-media") {
@@ -310,6 +317,10 @@ export async function runCollectorCli(
     throw new Error(`unhandled command: ${JSON.stringify(_exhaustive)}`);
   } catch (error) {
     if (isHostWireError(error)) {
+      if (error.code === "not_connected" || error.code === "disconnected") {
+        io.stderr("Collector is not running");
+        return 1;
+      }
       io.stderr(`${error.code}: ${error.message}`);
       return 1;
     }

@@ -11,7 +11,6 @@ import {
   SERVICE_HOST_EVENTS,
   startServiceHost,
 } from "@collector/service/host";
-import { defaultServiceHostTokenPath } from "@collector/service/host";
 import {
   createHttpCollectorService,
   createHttpHostTransport,
@@ -108,12 +107,8 @@ describe("HTTP host transport (#551)", () => {
   async function startHost() {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-http-client-"));
     dirs.push(dataDir);
-    const host = await startServiceHost({ dataDir, port: 0 });
-    const token = readFileSync(
-      defaultServiceHostTokenPath(dataDir),
-      "utf8",
-    ).trim();
-    return { host, token, dataDir };
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
+    return { host, token: host.hostToken, dataDir };
   }
 
   it.each([

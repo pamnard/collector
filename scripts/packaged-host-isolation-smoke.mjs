@@ -1,19 +1,14 @@
 #!/usr/bin/env node
 /**
- * Isolated packaged domain host smoke (#317 / #304).
- * Copies `src-tauri/resources/collector-service-host` to a temp dir, launches
- * with PATH stripped so only bundled node/ffmpeg/yt-dlp/chromium are visible.
- *
- * Run after `npm run prepare:service-host`.
+ * Isolated packaged domain host smoke (#317 / #304 / #1015).
  */
-import { execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadHostToolchainPins } from "./lib/host-toolchain-pins.mjs";
-import { hostTokenPath } from "./lib/host-token.mjs";
-import { waitForServiceReady } from "./lib/wait-for-service-ready.mjs";
+import { spawnSupervisedHost } from "./lib/supervised-host-harness.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGED_HOST = join(
@@ -29,12 +24,6 @@ function fail(message) {
   process.exit(1);
 }
 
-/**
- * @param {string} baseUrl
- * @param {string} token
- * @param {string} method
- * @param {Record<string, unknown>} [params]
- */
 async function rpc(baseUrl, token, method, params = {}) {
   const response = await fetch(`${baseUrl}/api/rpc`, {
     method: "POST",
@@ -52,23 +41,6 @@ async function rpc(baseUrl, token, method, params = {}) {
     throw new Error(`RPC ${method}: ${JSON.stringify(body.error)}`);
   }
   return body.result;
-}
-
-function spawnHostBundledNode(hostDir, dataDir) {
-  const nodeBin = join(hostDir, "node");
-  const cli = join(hostDir, "cli.js");
-  if (!existsSync(nodeBin) || !existsSync(cli)) {
-    fail(`isolated host missing node or cli.js under ${hostDir}`);
-  }
-  return spawn(nodeBin, [cli, "serve", "--data-dir", dataDir, "--port", "0"], {
-    cwd: hostDir,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: {
-      ...process.env,
-      PATH: "/nonexistent",
-      COLLECTOR_EMBEDDINGS_ENGINE: "fake",
-    },
-  });
 }
 
 function assertBinVersion(binPath, label, pinsVersion, versionArg = "--version") {
@@ -105,6 +77,7 @@ const requiredPackagedFiles = [
   isWin ? "node.exe" : "node",
   isWin ? "collector-mcp.cmd" : "collector-mcp",
   "node-sql-worker.mjs",
+  "host_os_native.node",
   "node_modules/@fontsource/golos-text/package.json",
   "node_modules/katex/package.json",
   "node_modules/mermaid/dist/mermaid.min.js",
@@ -122,30 +95,54 @@ for (const rel of requiredPackagedFiles) {
 const pins = loadHostToolchainPins();
 const hostDir = mkdtempSync(join(tmpdir(), "collector-isolated-host-"));
 const dataDir = mkdtempSync(join(tmpdir(), "collector-isolated-data-"));
+const ipcDir = mkdtempSync(join(tmpdir(), "collector-isolated-ipc-"));
+const agentSock = isWin
+  ? `\\\\.\\pipe\\collector-isolated-smoke-${Date.now()}`
+  : join(ipcDir, "agent.sock");
 
 console.log(`==> copy packaged host → ${hostDir}`);
 cpSync(PACKAGED_HOST, hostDir, { recursive: true });
 
-/** @type {import("node:child_process").ChildProcess | undefined} */
-let child;
+let supervised;
 try {
   const ytdlpBin = join(hostDir, "bin", isWin ? "yt-dlp.exe" : "yt-dlp");
   const ffmpegBin = join(hostDir, "bin", isWin ? "ffmpeg.exe" : "ffmpeg");
   assertBinVersion(ytdlpBin, "yt-dlp", pins.ytDlp.version);
   assertBinVersion(ffmpegBin, "ffmpeg", null, "-version");
 
-  child = spawnHostBundledNode(hostDir, dataDir);
-  const ready = await waitForServiceReady(child, {
-    timeoutMs: READY_TIMEOUT_MS,
-    echoStdout: true,
-  });
-  if (!ready?.baseUrl) {
-    fail(`invalid READY payload: ${JSON.stringify(ready)}`);
+  const bareNode = join(hostDir, isWin ? "node.exe" : "node");
+  const bareCli = join(hostDir, "cli.js");
+  const unauthenticatedLaunch = spawnSync(
+    bareNode,
+    [bareCli, "serve", "--data-dir", dataDir, "--port", "0"],
+    {
+      cwd: hostDir,
+      encoding: "utf8",
+      input: "",
+      env: { ...process.env, PATH: "/nonexistent" },
+    },
+  );
+  if (unauthenticatedLaunch.status === 0) {
+    fail("manual cli.js serve without supervisor handshake must exit non-zero");
   }
 
-  const token = readFileSync(hostTokenPath(dataDir), "utf8").trim();
-  if (!token) {
-    fail("host token empty");
+  supervised = await spawnSupervisedHost({
+    execPath: bareNode,
+    cliPath: bareCli,
+    dataDir,
+    agentIpcPath: agentSock,
+    cwd: hostDir,
+    timeoutMs: READY_TIMEOUT_MS,
+    echoStdout: true,
+    env: {
+      ...process.env,
+      PATH: "/nonexistent",
+      COLLECTOR_EMBEDDINGS_ENGINE: "fake",
+    },
+  });
+  const { ready, token } = supervised;
+  if (!ready?.baseUrl) {
+    fail(`invalid READY payload: ${JSON.stringify(ready)}`);
   }
 
   const healthBare = await fetch(`${ready.baseUrl}/health`);
@@ -213,30 +210,23 @@ try {
   await rpc(ready.baseUrl, token, "deleteItem", { itemId: created.id });
   console.log("==> deleted smoke item");
 
-  child.kill("SIGTERM");
-  await new Promise((resolve) => {
-    child.on("exit", () => resolve());
-    setTimeout(() => {
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        // gone
-      }
-      resolve();
-    }, 10_000);
-  });
+  const exit = await supervised.stop();
+  if (exit.code !== 0 && exit.signal !== "SIGTERM") {
+    fail(`clean stdin EOF shutdown failed: ${JSON.stringify(exit)}`);
+  }
 
   console.log("OK: packaged host isolation smoke passed");
 } catch (error) {
-  if (child) {
+  if (supervised) {
     try {
-      child.kill("SIGKILL");
+      supervised.child.kill("SIGKILL");
     } catch {
       // already dead
     }
   }
-  fail(error instanceof Error ? error.message : String(error));
+  fail(error instanceof Error ? error.message : error);
 } finally {
   rmSync(hostDir, { recursive: true, force: true });
   rmSync(dataDir, { recursive: true, force: true });
+  rmSync(ipcDir, { recursive: true, force: true });
 }

@@ -6,7 +6,6 @@ import {
   buildMcpClientConfigJson,
   getMcpStdioCommand,
 } from "../services/mcp-setup";
-import { getCollectorService } from "../services/collector-client";
 
 const MarkdownPre = lazy(async () => {
   const mod = await import("../components/content/MarkdownCodeBlock");
@@ -17,7 +16,6 @@ const MCP_ERROR_ID = "mcp-error";
 
 export function McpSettingsSection() {
   const alerts = useAlerts();
-  const [dataDir, setDataDir] = useState<string | null>(null);
   const [command, setCommand] = useState<string | null>(null);
 
   useEffect(() => {
@@ -30,14 +28,6 @@ export function McpSettingsSection() {
         });
       }
     };
-    getCollectorService().boot
-      .getDataDirectory()
-      .then((directory) => {
-        if (!cancelled) {
-          setDataDir(directory.trim() ? directory : null);
-        }
-      })
-      .catch(report);
     getMcpStdioCommand()
       .then((mcpCommand) => {
         if (!cancelled) {
@@ -51,7 +41,7 @@ export function McpSettingsSection() {
     };
   }, [alerts]);
 
-  const configJson = buildMcpClientConfigJson({ command, dataDir });
+  const configJson = buildMcpClientConfigJson({ command });
 
   return (
     <div className="max-w-2xl pb-4 md:pb-8">

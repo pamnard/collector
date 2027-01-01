@@ -1,31 +1,27 @@
 #!/usr/bin/env node
 /**
- * CLI entry for Collector service domain host (#151/#152/#237/#554).
+ * CLI entry for Collector service domain host (#151/#152/#237/#554/#1015).
  *
  * Usage:
  *   node packages/service/dist/host/cli.js serve --data-dir <dir> [--config-dir <dir>] [--port 1421] [--host 127.0.0.1]
- *   `--port 0` = ephemeral (tests/smokes / Tauri). Default port is DEFAULT_SERVICE_HOST_PORT (1421).
  *
- * Layout (#238): production passes --config-dir when profile dirs are split.
- * Omitting --config-dir uses self-contained `{dataDir}/config` + `{dataDir}/collector.db`.
- *
- * Sole-writer (#554): acquires `{data-dir}/collector-service.lock` before opening
- * SQLite. Second live host on the same data-dir exits loudly (code 3).
- *
- * Prints `COLLECTOR_SERVICE_READY {...}` when listening, then waits for
- * SIGINT/SIGTERM or authenticated POST /api/shutdown.
+ * Security (#1015):
+ * - Calls prctl(PR_SET_DUMPABLE, 0) on Linux at startup.
+ * - Requires parent supervisor handshake on stdin (`COLLECTOR_SUPERVISOR_HANDSHAKE {...}\n`).
+ * - Shuts down cleanly when parent closes stdin pipe (EOF) or on SIGINT/SIGTERM.
  */
 
-import {
-  AlreadyLockedError,
-  acquireServiceLock,
-} from "./service-lock.js";
+import { setProcessNonDumpable } from "./os-native.js";
 import {
   DEFAULT_SERVICE_HOST_PORT,
-  startServiceHost,
   formatServiceHostReadyLine,
   resolveServiceHostListenPort,
+  startServiceHost,
 } from "./service-host.js";
+import { AlreadyLockedError, acquireServiceLock } from "./service-lock.js";
+
+const HANDSHAKE_PREFIX = "COLLECTOR_SUPERVISOR_HANDSHAKE ";
+const HANDSHAKE_TIMEOUT_MS = 5_000;
 
 function usage(): never {
   console.error(
@@ -42,7 +38,117 @@ function readArg(argv: string[], name: string): string | undefined {
   return argv[idx + 1];
 }
 
+function readSupervisorHandshake(
+  stdin: NodeJS.ReadStream,
+): Promise<{ token: string; onParentClose: (cb: () => void) => void }> {
+  if (stdin.isTTY) {
+    return Promise.reject(
+      new Error("collector-service: parent supervisor handshake required"),
+    );
+  }
+
+  return new Promise((resolve, reject) => {
+    let buffer = "";
+    let settled = false;
+    let onCloseCallback: (() => void) | null = null;
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        cleanup();
+        reject(new Error("collector-service: timed out waiting for supervisor handshake"));
+      }
+    }, HANDSHAKE_TIMEOUT_MS);
+
+    const onData = (chunk: Buffer | string) => {
+      if (settled) {
+        return;
+      }
+      buffer += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      const newlineIdx = buffer.indexOf("\n");
+      if (newlineIdx < 0) {
+        if (buffer.length > 8192) {
+          settled = true;
+          clearTimeout(timer);
+          cleanup();
+          reject(new Error("collector-service: supervisor handshake line too long"));
+        }
+        return;
+      }
+      const line = buffer.slice(0, newlineIdx).trim();
+      settled = true;
+      clearTimeout(timer);
+      stdin.off("data", onData);
+      stdin.off("error", onError);
+      try {
+        if (!line.startsWith(HANDSHAKE_PREFIX)) {
+          throw new Error("collector-service: invalid supervisor handshake prefix");
+        }
+        const parsed = JSON.parse(line.slice(HANDSHAKE_PREFIX.length)) as {
+          version?: unknown;
+          token?: unknown;
+        };
+        if (
+          parsed.version !== 1 ||
+          typeof parsed.token !== "string" ||
+          parsed.token.trim().length < 16
+        ) {
+          throw new Error("collector-service: invalid supervisor handshake payload");
+        }
+        resolve({
+          token: parsed.token.trim(),
+          onParentClose: (cb: () => void) => {
+            if (stdin.destroyed || stdin.readableEnded) {
+              cb();
+              return;
+            }
+            onCloseCallback = cb;
+          },
+        });
+      } catch (error) {
+        cleanup();
+        reject(error);
+      }
+    };
+
+    const onEnd = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        reject(new Error("collector-service: parent supervisor handshake required"));
+        return;
+      }
+      onCloseCallback?.();
+    };
+
+    const onError = (error: Error) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        reject(error);
+      }
+    };
+
+    function cleanup() {
+      stdin.off("data", onData);
+      stdin.off("end", onEnd);
+      stdin.off("close", onEnd);
+      stdin.off("error", onError);
+    }
+
+    stdin.on("data", onData);
+    stdin.on("end", onEnd);
+    stdin.on("close", onEnd);
+    stdin.on("error", onError);
+    stdin.resume();
+  });
+}
+
 async function main(argv: string[]): Promise<void> {
+  setProcessNonDumpable();
+
   const [command, ...rest] = argv;
   if (command !== "serve") {
     usage();
@@ -79,14 +185,22 @@ async function main(argv: string[]): Promise<void> {
     process.exit(2);
   }
 
+  let handshake: { token: string; onParentClose: (cb: () => void) => void };
+  try {
+    handshake = await readSupervisorHandshake(process.stdin);
+  } catch (error) {
+    console.error(
+      error instanceof Error ? error.message : String(error),
+    );
+    process.exit(2);
+  }
+
   let lock;
   try {
     lock = acquireServiceLock(dataDir);
   } catch (error) {
     if (error instanceof AlreadyLockedError) {
-      console.error(
-        `collector-service: lock held by pid ${error.servicePid}`,
-      );
+      console.error("collector-service: lock already held by running host");
       process.exit(3);
     }
     throw error;
@@ -109,26 +223,23 @@ async function main(argv: string[]): Promise<void> {
     ...(configDir === undefined ? {} : { configDir }),
     host,
     port,
-    onShutdownRequest: () => {
-      if (shuttingDown) {
-        return;
-      }
-      shuttingDown = true;
-      console.error("[collector-service] shutting down (api/shutdown)");
-      finishExit(0);
-    },
+    token: handshake.token,
   });
   console.log(formatServiceHostReadyLine(service));
 
-  const shutdown = async (signal: string) => {
+  const shutdown = async (reason: string) => {
     if (shuttingDown) {
       return;
     }
     shuttingDown = true;
-    console.error(`[collector-service] shutting down (${signal})`);
+    console.error(`[collector-service] shutting down (${reason})`);
     await service.close();
     finishExit(0);
   };
+
+  handshake.onParentClose(() => {
+    void shutdown("supervisor-eof");
+  });
 
   process.once("SIGINT", () => {
     void shutdown("SIGINT");

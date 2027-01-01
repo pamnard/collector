@@ -13,10 +13,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  resolveServiceHostToken,
-  startServiceHost,
-} from "@collector/service/host";
+import { startServiceHost } from "@collector/service/host";
 import { createCollectorHostService } from "../host-collector-client.js";
 import { createHttpHostTransport } from "../http-host-transport.js";
 import { createHostSessionCtx } from "../host-session-ctx.js";
@@ -65,11 +62,11 @@ describe("createHostItemsPort (#923)", () => {
 
   it("create/search/get/update/delete round-trip over startServiceHost wire", { timeout: 60_000 }, async () => {
     const dataDir = tempDataDir("collector-items-port-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
       const transport = await createHttpHostTransport({
         baseUrl: host.baseUrl,
-        token: await resolveServiceHostToken({ dataDir }),
+        token: host.hostToken,
       });
       try {
         const boot = createCollectorHostService(transport);
@@ -152,11 +149,11 @@ describe("createHostItemsPort (#923)", () => {
 
   it("getItemById rejects unknown ids over startServiceHost wire", async () => {
     const dataDir = tempDataDir("collector-items-port-missing-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
       const transport = await createHttpHostTransport({
         baseUrl: host.baseUrl,
-        token: await resolveServiceHostToken({ dataDir }),
+        token: host.hostToken,
       });
       try {
         const boot = createCollectorHostService(transport);

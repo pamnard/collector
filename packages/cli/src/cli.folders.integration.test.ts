@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { startServiceHost } from "@collector/service/host";
 import { cliArgs, useTempDataDirs } from "./cli-integration-test-harness.js";
 import { runCollectorCli } from "./run.js";
 
 describe("collector CLI folders (#172 / #922)", () => {
-  const { mktemp } = useTempDataDirs();
+  const { startHost } = useTempDataDirs();
 
   it("create/list/rename/move/delete folders and list-folder-items", async () => {
-    const dataDir = mktemp("collector-cli-folders-");
-    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0 });
+    const { host, dataDir } = await startHost("collector-cli-folders-");
     try {
       const createdOut: string[] = [];
       const createCode = await runCollectorCli(

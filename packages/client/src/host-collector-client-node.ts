@@ -6,9 +6,6 @@
  * resolve stale `core/dist` and break host media ops in the same process.
  */
 
-import {
-  resolveServiceHostToken,
-} from "@collector/service/host";
 import type { HostWireClient } from "@collector/service/wire";
 import {
   createCollectorHostDashboardSnapshotPort,
@@ -36,9 +33,7 @@ export {
 
 export type ConnectCollectorHostServiceOptions = CollectorHostClientOptions &
   Pick<HttpHostTransportOptions, "enableEvents" | "connectTimeoutMs" | "requestTimeoutMs"> & {
-    dataDir?: string;
-    token?: string;
-    tokenFile?: string;
+    token: string;
   };
 
 function createNodeUiSessionOptions(
@@ -53,24 +48,16 @@ function createNodeUiSessionOptions(
 /** Dial the service host over HTTP and return domain ports + transport extras. */
 export async function connectCollectorHostService(
   baseUrl: string,
-  options: ConnectCollectorHostServiceOptions = {},
+  options: ConnectCollectorHostServiceOptions,
 ): Promise<CollectorHostServiceClient> {
   const {
-    dataDir,
-    token: explicitToken,
-    tokenFile,
+    token,
     enableEvents,
     connectTimeoutMs,
     requestTimeoutMs,
     snapshot,
     thumbnails,
   } = options;
-
-  const token = await resolveServiceHostToken({
-    ...(explicitToken === undefined ? {} : { token: explicitToken }),
-    ...(tokenFile === undefined ? {} : { tokenFile }),
-    ...(dataDir === undefined ? {} : { dataDir }),
-  });
 
   const transport = await createHttpHostTransport({
     baseUrl,

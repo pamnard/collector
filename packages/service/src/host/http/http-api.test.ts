@@ -17,7 +17,6 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { vaultsRoot } from "@collector/core";
-import { defaultServiceHostTokenPath } from "../wire/auth.js";
 import {
   formatServiceHostReadyLine,
   SERVICE_HOST_READY_PREFIX,
@@ -36,12 +35,8 @@ describe("host HTTP RPC + events (#551)", () => {
   async function start() {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-host-http-"));
     dirs.push(dataDir);
-    const host = await startServiceHost({ dataDir, port: 0 });
-    const token = readFileSync(
-      defaultServiceHostTokenPath(dataDir),
-      "utf8",
-    ).trim();
-    return { host, token, dataDir };
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
+    return { host, token: host.hostToken, dataDir };
   }
 
   it("rejects /health without Bearer and accepts with token", async () => {
@@ -372,12 +367,8 @@ describe("host HTTP media (#553)", () => {
   async function start() {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-host-media-"));
     dirs.push(dataDir);
-    const host = await startServiceHost({ dataDir, port: 0 });
-    const token = readFileSync(
-      defaultServiceHostTokenPath(dataDir),
-      "utf8",
-    ).trim();
-    return { host, token, dataDir };
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
+    return { host, token: host.hostToken, dataDir };
   }
 
   function writeVaultMediaFile(dataDir: string, contents: string): string {
@@ -540,12 +531,8 @@ describe("host HTTP /media/derive (#882)", () => {
   async function start() {
     const dataDir = mkdtempSync(join(tmpdir(), "collector-host-derive-"));
     dirs.push(dataDir);
-    const host = await startServiceHost({ dataDir, port: 0 });
-    const token = readFileSync(
-      defaultServiceHostTokenPath(dataDir),
-      "utf8",
-    ).trim();
-    return { host, token, dataDir };
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
+    return { host, token: host.hostToken, dataDir };
   }
 
   async function writeVaultPng(

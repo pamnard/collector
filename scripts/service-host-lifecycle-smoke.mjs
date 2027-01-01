@@ -1,27 +1,20 @@
 /**
- * Domain host lifecycle / sole-writer smoke (#554).
- *
- * 1. First `serve` → READY + /ping
- * 2. Second `serve` on same data-dir → exit 3 (lock held)
- * 3. SIGTERM first → lock file removed
- * 4. Third `serve` → READY again
- *
- *   npm run test:service-host-lifecycle
+ * Domain host lifecycle / sole-writer OS lock smoke (#554 / #1015).
  */
 import { spawn } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  rmSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { waitForServiceReady } from "./lib/wait-for-service-ready.mjs";
+import {
+  generateEphemeralToken,
+  spawnSupervisedHost,
+  waitForExit,
+  writeSupervisorHandshake,
+} from "./lib/supervised-host-harness.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CLI = join(ROOT, "packages/service/dist/host/cli.js");
-const READY_TIMEOUT_MS = 30_000;
 const LOCK_NAME = "collector-service.lock";
 
 function fail(message) {
@@ -29,125 +22,89 @@ function fail(message) {
   process.exitCode = 1;
 }
 
-function spawnServe(dataDir, env = process.env) {
-  return spawn(
-    process.execPath,
-    [CLI, "serve", "--data-dir", dataDir, "--port", "0"],
-    {
-      cwd: ROOT,
-      stdio: ["ignore", "pipe", "pipe"],
-      env,
-    },
-  );
-}
-
-async function waitForReady(child) {
-  return waitForServiceReady(child, { timeoutMs: READY_TIMEOUT_MS });
-}
-
-function waitForExit(child) {
-  return new Promise((resolve, reject) => {
-    child.on("exit", (code, signal) => {
-      resolve({ code, signal });
-    });
-    child.on("error", reject);
-  });
-}
-
-async function waitForExitCode(child) {
-  // Drain stderr so the process can exit.
-  child.stderr.on("data", (chunk) => {
-    process.stderr.write(chunk);
-  });
-  child.stdout.on("data", () => {});
-  return waitForExit(child);
-}
-
-const dataDir = mkdtempSync(join(tmpdir(), "collector-service-lifecycle-"));
+const rootTmp = mkdtempSync(join(tmpdir(), "collector-service-lifecycle-"));
+const dataDir = join(rootTmp, "data");
 const lockPath = join(dataDir, LOCK_NAME);
+const sockPath =
+  process.platform === "win32"
+    ? `\\\\.\\pipe\\collector-lifecycle-smoke-${Date.now()}`
+    : join(rootTmp, "agent.sock");
+
 let first;
 let third;
 
 try {
-  first = spawnServe(dataDir, {
-    ...process.env,
-    COLLECTOR_SERVICE_SUPERVISOR_PID: String(process.pid),
+  first = await spawnSupervisedHost({
+    cliPath: CLI,
+    dataDir,
+    agentIpcPath: sockPath,
+    cwd: ROOT,
   });
-  const ready = await waitForReady(first);
-  if (!ready?.baseUrl) {
-    throw new Error(`invalid READY payload: ${JSON.stringify(ready)}`);
-  }
   if (!existsSync(lockPath)) {
     throw new Error("lock file missing after READY");
   }
+  if (statSync(lockPath).size !== 0) {
+    throw new Error("collector-service.lock must be 0 bytes (OS descriptor lock)");
+  }
 
-  const ping = await fetch(`${ready.baseUrl}/ping`);
+  const ping = await fetch(`${first.ready.baseUrl}/ping`);
   if (!ping.ok) {
     throw new Error(`/ping status ${ping.status}`);
   }
 
-  const second = spawnServe(dataDir, {
-    ...process.env,
-    COLLECTOR_SERVICE_SUPERVISOR_PID: String(process.pid),
-  });
-  const secondExit = await waitForExitCode(second);
+  // Second supervised host on the same dataDir must exit 3 (OS lock held).
+  const second = spawn(
+    process.execPath,
+    [CLI, "serve", "--data-dir", dataDir, "--port", "0"],
+    {
+      cwd: ROOT,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, COLLECTOR_TEST_AGENT_IPC_PATH: sockPath },
+    },
+  );
+  second.stderr.on("data", (chunk) => process.stderr.write(chunk));
+  second.stdout.on("data", () => {});
+  writeSupervisorHandshake(second, generateEphemeralToken());
+  const secondExit = await waitForExit(second);
   if (secondExit.code !== 3) {
     throw new Error(
       `second serve expected exit 3 (lock), got code=${secondExit.code} signal=${secondExit.signal}`,
     );
   }
 
-  first.kill("SIGTERM");
-  const firstExit = await waitForExit(first);
-  if (firstExit.signal !== "SIGTERM" && firstExit.code !== 0) {
+  const firstExit = await first.stop();
+  if (firstExit.code !== 0 && firstExit.signal !== "SIGTERM") {
     throw new Error(
       `first host unclean exit code=${firstExit.code} signal=${firstExit.signal}`,
     );
   }
 
-  const lockGoneDeadline = Date.now() + 5000;
-  while (existsSync(lockPath) && Date.now() < lockGoneDeadline) {
-    await new Promise((r) => setTimeout(r, 25));
-  }
-  if (existsSync(lockPath)) {
-    throw new Error("lock file still present after SIGTERM");
-  }
-
-  third = spawnServe(dataDir, {
-    ...process.env,
-    COLLECTOR_SERVICE_SUPERVISOR_PID: String(process.pid),
+  third = await spawnSupervisedHost({
+    cliPath: CLI,
+    dataDir,
+    agentIpcPath: sockPath,
+    cwd: ROOT,
   });
-  const readyAgain = await waitForReady(third);
-  if (!readyAgain?.baseUrl) {
-    throw new Error(`third READY invalid: ${JSON.stringify(readyAgain)}`);
+  if (!existsSync(lockPath) || statSync(lockPath).size !== 0) {
+    throw new Error("0-byte lock file missing after third READY");
   }
-  if (!existsSync(lockPath)) {
-    throw new Error("lock file missing after third READY");
-  }
-
-  third.kill("SIGTERM");
-  const thirdExit = await waitForExit(third);
-  if (thirdExit.signal !== "SIGTERM" && thirdExit.code !== 0) {
-    throw new Error(
-      `third host unclean exit code=${thirdExit.code} signal=${thirdExit.signal}`,
-    );
-  }
+  await third.stop();
 
   console.log(
-    "OK: sole-writer lock — first READY, second exit 3, stop clears lock, third READY",
+    "OK: sole-writer 0-byte OS lock — first READY, second exit 3, stdin EOF releases lock, third READY",
   );
 } catch (error) {
-  for (const child of [first, third]) {
-    if (!child) {
+  for (const s of [first, third]) {
+    if (!s) {
       continue;
     }
     try {
-      child.kill("SIGKILL");
+      s.child.kill("SIGKILL");
     } catch {
-      // already dead
+      // gone
     }
   }
   fail(error instanceof Error ? error.message : error);
 } finally {
-  rmSync(dataDir, { recursive: true, force: true });
+  rmSync(rootTmp, { recursive: true, force: true });
 }
