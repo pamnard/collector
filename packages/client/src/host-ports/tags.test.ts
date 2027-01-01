@@ -8,10 +8,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  resolveServiceHostToken,
-  startServiceHost,
-} from "@collector/service/host";
+import { startServiceHost } from "@collector/service/host";
 import { createCollectorHostService } from "../host-collector-client.js";
 import { createHttpHostTransport } from "../http-host-transport.js";
 import { createHostSessionCtx } from "../host-session-ctx.js";
@@ -42,11 +39,11 @@ describe("createHostTagsPort (#842)", () => {
     "listTags and subscribeTags reflect tags assigned on items over startServiceHost wire",
     async () => {
       const dataDir = tempDataDir("collector-tags-port-");
-      const host = await startServiceHost({ dataDir, port: 0 });
+      const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
       try {
         const transport = await createHttpHostTransport({
           baseUrl: host.baseUrl,
-          token: await resolveServiceHostToken({ dataDir }),
+          token: host.hostToken,
         });
         try {
           const service = createCollectorHostService(transport);

@@ -1,41 +1,33 @@
 /**
- * Collector service domain host (#151/#152/#155+/#237/#238/#551):
- * open index DB + HTTP ping/health/RPC/events with domain handlers.
+ * Collector service domain host (#151/#152/#155+/#237/#238/#551/#1015):
+ * open index DB + private in-memory UI HTTP/WS + dedicated 0600 scoped agent IPC.
  *
- * Uses the canonical profile layout (#238).
- *
- * Surfaces: always-on POST /api/rpc + WS /api/events +
- * GET/HEAD /media/file, /media/derive, /export/item-pdf with the same host token,
- * and POST /api/shutdown for cross-platform clean stop (Tauri shell).
+ * UI surface: loopback HTTP + WS /api/events with ephemeral in-memory Bearer token.
+ * Agent surface: local Unix socket (0600) / Named Pipe with allowlisted public RPC only.
  */
 
 import { realpathSync } from "node:fs";
+import { unlink } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { join } from "node:path";
 import type { Subscription } from "@collector/api";
 import type { CollectorProfileLayout } from "@collector/shared";
 import {
+  deriveWsEventsUrl,
   resolveCollectorProfileLayout,
   selfContainedCollectorProfileLayout,
 } from "@collector/shared";
-import { createDomainWireRequestHandler } from "./wire/domain-dispatch.js";
-import { createServiceDomainRuntime } from "./domain-runtime.js";
-import { SERVICE_HOST_EVENTS } from "./wire/framing.js";
-import {
-  defaultServiceHostTokenPath,
-  generateServiceHostToken,
-  removeServiceHostTokenFile,
-  writeServiceHostTokenFile,
-} from "./wire/auth.js";
-import {
-  defaultServiceHostBaseUrlPath,
-  removeServiceHostBaseUrlFile,
-  writeServiceHostBaseUrlFile,
-} from "./wire/base-url.js";
 import { vaultsRoot } from "@collector/core";
-import { deriveWsEventsUrl } from "@collector/shared";
+import { loadHostOsNative } from "./os-native.js";
+import { createServiceDomainRuntime } from "./domain-runtime.js";
 import { isValidBearer } from "./http/bearer.js";
 import { writeCorsPreflight } from "./http/cors.js";
 import { createHostHttpEventsHub } from "./http/events-hub.js";
+import {
+  handleExportItemPdf,
+  isExportItemPdfRequest,
+} from "./http/export-item-pdf-handler.js";
+import { runServiceHostHttpRequest } from "./http/host-request.js";
 import {
   handleMediaDerive,
   isMediaDeriveRequest,
@@ -44,18 +36,28 @@ import {
   handleMediaFile,
   isMediaFileRequest,
 } from "./http/media-handler.js";
-import {
-  handleExportItemPdf,
-  isExportItemPdfRequest,
-} from "./http/export-item-pdf-handler.js";
-import { runServiceHostHttpRequest } from "./http/host-request.js";
 import { handleHttpRpc, writeUnauthorized } from "./http/rpc-handler.js";
 import { writeJson } from "./http/write-json.js";
+import {
+  cleanupAgentIpcServerEndpoint,
+  ensureAgentIpcServerEndpoint,
+  resolveAgentIpcPath,
+  tightenAgentIpcSocketPermissions,
+} from "./wire/agent-ipc-path.js";
+import { generateServiceHostToken } from "./wire/auth.js";
+import { createDomainWireRequestHandler } from "./wire/domain-dispatch.js";
+import { SERVICE_HOST_EVENTS } from "./wire/framing.js";
+import { createPublicAgentWireRequestHandler } from "./wire/public-agent-dispatch.js";
 
 export const SERVICE_HOST_READY_PREFIX = "COLLECTOR_SERVICE_READY ";
 
 /** Product default HTTP port for the local domain host. */
 export const DEFAULT_SERVICE_HOST_PORT = 1421;
+
+const LEGACY_HOST_FILES = [
+  "collector-service.host-token",
+  "collector-service.base-url",
+];
 
 /**
  * Resolve TCP listen port for the domain host.
@@ -84,10 +86,15 @@ export interface ServiceHostOptions {
    */
   port?: number;
   /**
-   * Called after a successful authenticated POST /api/shutdown closes the host.
-   * CLI uses this to release the sole-writer lock and exit(0).
+   * Ephemeral UI session token supplied in memory by the parent supervisor.
+   * When omitted (unit tests), a fresh random token is minted in memory.
    */
-  onShutdownRequest?: () => void;
+  token?: string;
+  /**
+   * Dedicated local IPC socket / Named Pipe for `collector-mcp` & `collector-cli`.
+   * Defaults to {@link resolveAgentIpcPath}; pass `null` to disable in unit tests.
+   */
+  agentIpcPath?: string | null;
 }
 
 export interface ServiceHost {
@@ -96,6 +103,8 @@ export interface ServiceHost {
   baseUrl: string;
   /** Browser WebSocket URL for push events (#551). */
   wsEventsUrl: string;
+  /** In-memory UI Bearer token (never written to disk). */
+  hostToken: string;
   /** Resolved profile layout used by this host. */
   layout: CollectorProfileLayout;
   /** Open + healthy index session. */
@@ -113,6 +122,18 @@ function resolveHostLayout(options: ServiceHostOptions): CollectorProfileLayout 
   return selfContainedCollectorProfileLayout(options.dataDir);
 }
 
+async function removeLegacyHostFiles(dataDir: string): Promise<void> {
+  await Promise.all(
+    LEGACY_HOST_FILES.map((filename) =>
+      unlink(join(dataDir, filename)).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") {
+          throw error;
+        }
+      }),
+    ),
+  );
+}
+
 export async function startServiceHost(
   options: ServiceHostOptions,
 ): Promise<ServiceHost> {
@@ -120,10 +141,11 @@ export async function startServiceHost(
   const listenPort = resolveServiceHostListenPort(options.port);
   const layout = resolveHostLayout(options);
 
+  await removeLegacyHostFiles(layout.dataDir);
+
   const runtime = createServiceDomainRuntime(layout);
   await runtime.open();
   await runtime.ensureInitialized();
-  // Ensure default vault + welcome item exist for host smokes/tests.
   await runtime.vaults.ensureActiveVault();
   await runtime.syncPluginWake.notifyVaultReady();
 
@@ -139,11 +161,7 @@ export async function startServiceHost(
 
   const domainDispatch = createDomainWireRequestHandler(runtime);
 
-  // Host token always minted for HTTP Bearer / WS auth (#551).
-  const hostToken = generateServiceHostToken();
-  const hostTokenPath = defaultServiceHostTokenPath(layout.dataDir);
-  await writeServiceHostTokenFile(hostTokenPath, hostToken);
-
+  const hostToken = options.token?.trim() || generateServiceHostToken();
   const eventsHub = createHostHttpEventsHub({ expectedToken: hostToken });
 
   const vaultsRootPath = vaultsRoot(layout.dataDir);
@@ -151,9 +169,23 @@ export async function startServiceHost(
   try {
     vaultsRootResolved = realpathSync(vaultsRootPath);
   } catch {
-    // Vaults dir may appear after first ensure; media handler falls back to realpath.
     vaultsRootResolved = undefined;
   }
+
+  const agentIpcPath =
+    options.agentIpcPath === null
+      ? null
+      : (options.agentIpcPath?.trim() || resolveAgentIpcPath());
+
+  const publicAgentDispatch = createPublicAgentWireRequestHandler(runtime, {
+    internalPaths: [
+      layout.dataDir,
+      layout.configDir,
+      vaultsRootPath,
+      ...(vaultsRootResolved ? [vaultsRootResolved] : []),
+      ...(agentIpcPath ? [agentIpcPath] : []),
+    ],
+  });
 
   let closed = false;
   let stopSyncStatusBroadcast: Subscription | null = null;
@@ -162,33 +194,7 @@ export async function startServiceHost(
   let stopPresentationChangedBroadcast: Subscription | null = null;
   let stopJobPermanentFailureBroadcast: Subscription | null = null;
 
-  const hostBaseUrlPath = defaultServiceHostBaseUrlPath(layout.dataDir);
-
-  const close = async (): Promise<void> => {
-    if (closed) {
-      return;
-    }
-    closed = true;
-    stopSyncStatusBroadcast?.unsubscribe();
-    stopSyncStatusBroadcast = null;
-    stopDerivedCatchUpBroadcast?.unsubscribe();
-    stopDerivedCatchUpBroadcast = null;
-    stopAppSettingsBroadcast?.unsubscribe();
-    stopAppSettingsBroadcast = null;
-    stopPresentationChangedBroadcast?.unsubscribe();
-    stopPresentationChangedBroadcast = null;
-    stopJobPermanentFailureBroadcast?.unsubscribe();
-    stopJobPermanentFailureBroadcast = null;
-    await eventsHub.close();
-    await removeServiceHostTokenFile(hostTokenPath);
-    await removeServiceHostBaseUrlFile(hostBaseUrlPath);
-    await new Promise<void>((resolve, reject) => {
-      server.close((err) => (err ? reject(err) : resolve()));
-    });
-    await runtime.close();
-  };
-
-  const server: Server = createServer((req, res) => {
+  const uiServer: Server = createServer((req, res) => {
     runServiceHostHttpRequest(req, res, async () => {
       const url = new URL(req.url ?? "/", `http://${listenHost}`);
 
@@ -209,37 +215,6 @@ export async function startServiceHost(
         }
         const body = healthPayload();
         writeJson(req, res, body.healthy ? 200 : 503, body);
-        return;
-      }
-
-      if (req.method === "POST" && url.pathname === "/api/shutdown") {
-        if (!isValidBearer(req, hostToken)) {
-          writeUnauthorized(req, res);
-          return;
-        }
-        writeJson(
-          req,
-          res,
-          200,
-          { ok: true, shuttingDown: true },
-          { connection: "close" },
-        );
-        // Defer close so the response can flush before the server stops accepting.
-        // closeAllConnections unblocks server.close() if a keep-alive client remains.
-        setImmediate(() => {
-          server.closeAllConnections();
-          void close()
-            .then(() => {
-              options.onShutdownRequest?.();
-            })
-            .catch((error: unknown) => {
-              console.error(
-                "[collector-service] shutdown close failed:",
-                error instanceof Error ? error.message : error,
-              );
-              options.onShutdownRequest?.();
-            });
-        });
         return;
       }
 
@@ -286,22 +261,99 @@ export async function startServiceHost(
     });
   });
 
-  eventsHub.attach(server);
+  eventsHub.attach(uiServer);
 
   await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(listenPort, listenHost, () => resolve());
+    uiServer.once("error", reject);
+    uiServer.listen(listenPort, listenHost, () => resolve());
   });
 
-  const address = server.address();
+  const address = uiServer.address();
   if (!address || typeof address === "string") {
-    server.close();
+    uiServer.close();
     throw new Error("service host failed to bind a TCP port");
   }
 
+  let agentServer: Server | null = null;
+  if (agentIpcPath !== null) {
+    await ensureAgentIpcServerEndpoint(agentIpcPath);
+    agentServer = createServer((req, res) => {
+      runServiceHostHttpRequest(req, res, async () => {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        if (req.method === "GET" && url.pathname === "/health") {
+          const body = healthPayload();
+          writeJson(req, res, body.healthy ? 200 : 503, body);
+          return;
+        }
+        if (req.method === "POST" && url.pathname === "/api/rpc") {
+          await handleHttpRpc(req, res, publicAgentDispatch);
+          return;
+        }
+        writeJson(req, res, 404, { ok: false, error: "not_found" });
+      });
+    });
+
+    if (process.platform === "win32") {
+      const native = loadHostOsNative();
+      agentServer.on("connection", (socket) => {
+        const fd = (socket as unknown as { _handle?: { fd?: number } })._handle?.fd;
+        if (typeof fd !== "number" || !native.isPipeClientSameUser(fd)) {
+          socket.destroy();
+        }
+      });
+    }
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        agentServer!.once("error", reject);
+        agentServer!.listen(agentIpcPath, () => resolve());
+      });
+      tightenAgentIpcSocketPermissions(agentIpcPath);
+    } catch (error) {
+      agentServer.close();
+      uiServer.close();
+      await eventsHub.close();
+      await runtime.close();
+      throw error;
+    }
+  }
+
+  const close = async (): Promise<void> => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    stopSyncStatusBroadcast?.unsubscribe();
+    stopSyncStatusBroadcast = null;
+    stopDerivedCatchUpBroadcast?.unsubscribe();
+    stopDerivedCatchUpBroadcast = null;
+    stopAppSettingsBroadcast?.unsubscribe();
+    stopAppSettingsBroadcast = null;
+    stopPresentationChangedBroadcast?.unsubscribe();
+    stopPresentationChangedBroadcast = null;
+    stopJobPermanentFailureBroadcast?.unsubscribe();
+    stopJobPermanentFailureBroadcast = null;
+
+    if (agentServer) {
+      agentServer.closeAllConnections();
+      await new Promise<void>((resolve, reject) => {
+        agentServer!.close((err) => (err ? reject(err) : resolve()));
+      });
+      if (agentIpcPath !== null) {
+        cleanupAgentIpcServerEndpoint(agentIpcPath);
+      }
+    }
+
+    await eventsHub.close();
+    uiServer.closeAllConnections();
+    await new Promise<void>((resolve, reject) => {
+      uiServer.close((err) => (err ? reject(err) : resolve()));
+    });
+    await runtime.close();
+  };
+
   const baseUrl = `http://${listenHost}:${address.port}`;
   const wsEventsUrl = deriveWsEventsUrl(baseUrl);
-  await writeServiceHostBaseUrlFile(hostBaseUrlPath, baseUrl);
 
   const broadcastEvent = (event: string, payload: unknown): void => {
     eventsHub.broadcastEvent(event, payload);
@@ -336,13 +388,14 @@ export async function startServiceHost(
     port: address.port,
     baseUrl,
     wsEventsUrl,
+    hostToken,
     layout,
     isHealthy: () => runtime.isHealthy(),
     close,
   };
 }
 
-/** Print one READY line for smoke/scripts that spawn the host as a child process. */
+/** Print one READY line for Tauri supervisor (never includes tokens). */
 export function formatServiceHostReadyLine(host: ServiceHost): string {
   return `${SERVICE_HOST_READY_PREFIX}${JSON.stringify({
     host: host.host,

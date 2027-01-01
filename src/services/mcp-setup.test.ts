@@ -11,52 +11,35 @@ import {
   buildMcpClientConfigJson,
   getMcpStdioCommand,
   MCP_COMMAND_PLACEHOLDER,
-  MCP_DATA_DIR_PLACEHOLDER,
 } from "./mcp-setup";
 
 describe("buildMcpClientConfigJson", () => {
-  it("builds stdio mcpServers config with live paths", () => {
+  it("builds zero-flag stdio mcpServers config with live command", () => {
     expect(
       buildMcpClientConfigJson({
-        command: "/opt/Collector/collector-service-host/collector-mcp",
-        dataDir: "/var/lib/collector/data",
+        command: "/home/user/.local/bin/collector-mcp",
       }),
     ).toBe(`{
     "mcpServers": {
         "collector": {
-            "command": "/opt/Collector/collector-service-host/collector-mcp",
-            "args": [
-                "--data-dir",
-                "/var/lib/collector/data"
-            ]
+            "command": "/home/user/.local/bin/collector-mcp",
+            "args": []
         }
     }
 }
 `);
   });
 
-  it("uses placeholders when command or dataDir are missing", () => {
+  it("uses placeholder when command is missing", () => {
     expect(buildMcpClientConfigJson({})).toBe(`{
     "mcpServers": {
         "collector": {
             "command": "${MCP_COMMAND_PLACEHOLDER}",
-            "args": [
-                "--data-dir",
-                "${MCP_DATA_DIR_PLACEHOLDER}"
-            ]
+            "args": []
         }
     }
 }
 `);
-  });
-
-  it("mixes live command with data-dir placeholder", () => {
-    const json = buildMcpClientConfigJson({
-      command: "/opt/Collector/collector-service-host/collector-mcp",
-      dataDir: null,
-    });
-    expect(json).toContain("/opt/Collector/collector-service-host/collector-mcp");
-    expect(json).toContain(MCP_DATA_DIR_PLACEHOLDER);
   });
 });
 
@@ -74,9 +57,9 @@ describe("getMcpStdioCommand", () => {
 
   it("invokes get_mcp_stdio_command inside Tauri", async () => {
     isTauri.mockReturnValue(true);
-    invoke.mockResolvedValue("/opt/Collector/collector-service-host/collector-mcp");
+    invoke.mockResolvedValue("/home/user/.local/bin/collector-mcp");
     await expect(getMcpStdioCommand()).resolves.toBe(
-      "/opt/Collector/collector-service-host/collector-mcp",
+      "/home/user/.local/bin/collector-mcp",
     );
     expect(invoke).toHaveBeenCalledWith("get_mcp_stdio_command");
   });

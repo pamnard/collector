@@ -31,7 +31,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node ./scripts/copy-host-assets.mjs && node ./scripts/ensure-host-ytdlp.mjs && node ./scripts/ensure-host-ffmpeg.mjs && node ./scripts/ensure-host-chromium.mjs",
+    "build": "tsc -p tsconfig.json && node ./scripts/copy-host-assets.mjs && node ./scripts/build-host-os-native.mjs && node ./scripts/ensure-host-ytdlp.mjs && node ./scripts/ensure-host-ffmpeg.mjs && node ./scripts/ensure-host-chromium.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "serve": "node ./dist/host/cli.js serve"

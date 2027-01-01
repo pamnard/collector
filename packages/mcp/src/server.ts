@@ -1,22 +1,15 @@
 /**
- * MCP tool registration over a living domain-host client (#174/#556/#826).
+ * MCP tool registration over the scoped local agent IPC (#174/#556/#826/#1015).
  * Thin adapter only — never opens SQLite.
- *
- * Tool facts (name, description, zod schema) live in `mcp-tool-defs.ts`;
- * host handlers in `mcp-tool-runs.ts`. This file zips them and registers.
  */
 
 import type { CollectorHostServiceClient } from "@collector/client";
-import { isHostWireError } from "@collector/service/host-credentials";
 import {
   McpServer,
   type ToolCallback,
 } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ZodRawShape } from "zod";
-import {
-  formatMcpAuthFailure,
-  type McpHostSession,
-} from "./host-session.js";
+import { formatMcpError, type McpHostSession } from "./host-session.js";
 import {
   COLLECTOR_MCP_TOOL_DEFS,
   createToolParams,
@@ -35,15 +28,9 @@ function textResult(payload: unknown) {
   };
 }
 
-function errorResult(error: unknown, session: McpHostSession) {
-  const message =
-    isHostWireError(error) && error.code === "auth_failed"
-      ? formatMcpAuthFailure(error, session)
-      : error instanceof Error
-        ? error.message
-        : String(error);
+function errorResult(error: unknown) {
   return {
-    content: [{ type: "text" as const, text: message }],
+    content: [{ type: "text" as const, text: formatMcpError(error) }],
     isError: true as const,
   };
 }
@@ -53,16 +40,12 @@ async function runTool(
   fn: (client: CollectorHostServiceClient) => Promise<unknown>,
 ) {
   try {
-    return textResult(await session.withAuthRetry(fn));
+    return textResult(await session.withReconnect(fn));
   } catch (error) {
-    return errorResult(error, session);
+    return errorResult(error);
   }
 }
 
-/**
- * Build an MCP server whose tools call the living domain host (HTTP client).
- * Session may refresh data-dir credentials once on auth_failed (#826).
- */
 export function createCollectorMcpServer(session: McpHostSession): McpServer {
   const server = new McpServer({
     name: "collector",

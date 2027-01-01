@@ -25,9 +25,9 @@ describe("CollectorHostServiceClient vaults/boot/index (#160 / #162 / #922)", ()
 
   it("vaults list/switch/ensure work over HTTP (#160)", async () => {
     const dataDir = mktemp("collector-host-vaults-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const client = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
       try {
         expect(await client.boot.getDataDirectory()).toBe(dataDir);
 
@@ -55,9 +55,9 @@ describe("CollectorHostServiceClient vaults/boot/index (#160 / #162 / #922)", ()
 
   it("index boot open/ensureHealthy work over HTTP (#162)", async () => {
     const dataDir = mktemp("collector-host-boot-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const client = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
       try {
         // Host already opened + healed on start; methods are idempotent.
         await client.boot.openCollectorDatabase();

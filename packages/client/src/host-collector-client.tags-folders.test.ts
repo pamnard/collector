@@ -8,9 +8,9 @@ describe("CollectorHostServiceClient tags/folders (#158 / #842 / #922)", () => {
 
   it("tags list is derived from item writes; reverse catalog RPC absent (#842)", async () => {
     const dataDir = mktemp("collector-host-tags-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const client = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
       try {
         expect(client.tags).not.toHaveProperty("createTag");
         expect(client.tags).not.toHaveProperty("deleteTag");
@@ -49,9 +49,9 @@ describe("CollectorHostServiceClient tags/folders (#158 / #842 / #922)", () => {
 
   it("folders + move item work over HTTP (#158)", async () => {
     const dataDir = mktemp("collector-host-folders-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const client = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
       try {
         const createdPath = await client.folders.createFolder("host-folder");
         expect(createdPath).toBe("host-folder");

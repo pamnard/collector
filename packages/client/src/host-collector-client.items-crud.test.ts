@@ -13,9 +13,9 @@ describe("CollectorHostServiceClient items CRUD (#156 / #922)", () => {
     "item create/update/delete work over HTTP (#156)",
     async () => {
     const dataDir = mktemp("collector-host-writes-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const client = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
       try {
         const created = await client.items.createItem({
           title: "Host Note",

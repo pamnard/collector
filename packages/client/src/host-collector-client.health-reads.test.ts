@@ -8,9 +8,9 @@ describe("CollectorHostServiceClient health/reads (#155 / #922)", () => {
 
   it("health works end-to-end against the service host", async () => {
     const dataDir = mktemp("collector-host-client-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const client = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
       try {
         expect(await client.ping()).toEqual({ ok: true, pong: true });
         expect(await client.health()).toMatchObject({
@@ -28,9 +28,9 @@ describe("CollectorHostServiceClient health/reads (#155 / #922)", () => {
 
   it("item/search/dashboard reads work over HTTP (#155)", async () => {
     const dataDir = mktemp("collector-host-reads-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
-      const client = await connectCollectorHostService(host.baseUrl, { dataDir });
+      const client = await connectCollectorHostService(host.baseUrl, { token: host.hostToken });
       try {
         let page = await client.items.queryIndex("all", "", {
           limit: 60,

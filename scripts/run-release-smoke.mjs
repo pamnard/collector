@@ -1,15 +1,8 @@
 #!/usr/bin/env node
 /**
- * Packaged Tauri release smoke (Linux).
- * Requires the AppImage (self-contained resources). The bare
- * `target/release/collector` binary is patched for `.deb` layout and resolves
- * resources from `/usr/lib/Collector`, so it is not used for local smoke.
- *
- * Launches under xvfb with isolated data/config dirs, waits for
- * COLLECTOR_SMOKE_DIR/ready.json, then stops the app and checks the Node host
- * lock is released.
+ * Packaged Tauri release smoke (Linux, #1015).
  */
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -17,12 +10,13 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
 } from "node:fs";
+import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { readHostDialFromDataDir } from "./lib/host-token.mjs";
 
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const CARGO_TARGET_DIR =
@@ -58,7 +52,6 @@ function readProcPpid(pid) {
   }
 }
 
-/** All PIDs in the process tree rooted at `rootPid` (including root). */
 function processTreePids(rootPid) {
   const childrenByParent = new Map();
   for (const entry of readdirSync("/proc")) {
@@ -109,6 +102,33 @@ function resolveSmokeAppImage() {
   return appImages.length > 0 ? appImages[appImages.length - 1] : null;
 }
 
+function ipcRpc(socketPath, method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify({ id: "smoke", method, params });
+    const req = http.request(
+      {
+        socketPath,
+        path: "/api/rpc",
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(payload),
+        },
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+        });
+      },
+    );
+    req.on("error", reject);
+    req.write(payload);
+    req.end();
+  });
+}
+
 if (process.platform !== "linux") {
   console.log("SKIP: run-release-smoke.mjs is Linux-only");
   process.exit(0);
@@ -124,18 +144,26 @@ if (!BIN) {
 const smokeRoot = mkdtempSync(join(tmpdir(), "collector-tauri-smoke-"));
 const dataDir = join(smokeRoot, "data");
 const configDir = join(smokeRoot, "config");
+const cacheDir = join(smokeRoot, "cache");
+const runtimeDir = join(smokeRoot, "runtime");
+const shimDir = join(smokeRoot, "bin");
 const smokeDir = join(smokeRoot, "smoke");
 const readyPath = join(smokeDir, "ready.json");
 mkdirSync(dataDir, { recursive: true });
 mkdirSync(configDir, { recursive: true });
+mkdirSync(cacheDir, { recursive: true });
+mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+mkdirSync(shimDir, { recursive: true });
 mkdirSync(smokeDir, { recursive: true });
 
 const env = {
   ...process.env,
   COLLECTOR_DATA_DIR: dataDir,
   COLLECTOR_CONFIG_DIR: configDir,
+  COLLECTOR_SHIM_BIN_DIR: shimDir,
   COLLECTOR_SMOKE_DIR: smokeDir,
-  // AppImages often need this when nested under automation.
+  XDG_CACHE_HOME: cacheDir,
+  XDG_RUNTIME_DIR: runtimeDir,
   APPIMAGE_EXTRACT_AND_RUN: "1",
 };
 
@@ -193,103 +221,96 @@ try {
     );
   }
 
-  const dial = readHostDialFromDataDir(dataDir);
-  if (!dial) {
-    fail(
-      `host token or base-url missing under ${dataDir} after ready.json`,
-    );
+  // 1. No on-disk credentials or plain-text PID lockfile
+  if (existsSync(join(dataDir, "collector-service.base-url"))) {
+    fail("collector-service.base-url must not exist on disk");
   }
-  const { baseUrl, token } = dial;
-  console.log("==> /health with host token");
-  const healthBare = await fetch(`${baseUrl}/health`);
-  if (healthBare.status !== 401) {
-    fail(`/health without Bearer expected 401, got ${healthBare.status}`);
+  if (existsSync(join(dataDir, "collector-service.host-token"))) {
+    fail("collector-service.host-token must not exist on disk");
   }
-  const health = await fetch(`${baseUrl}/health`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!health.ok) {
-    fail(`/health status ${health.status}`);
-  }
-  const healthBody = await health.json();
-  if (!healthBody?.healthy) {
-    fail(`/health body ${JSON.stringify(healthBody)}`);
-  }
-
-  console.log("==> create + delete note via /api/rpc");
-  const rpc = async (method, params) => {
-    const response = await fetch(`${baseUrl}/api/rpc`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ id: "smoke", method, params }),
-    });
-    if (!response.ok) {
-      fail(`RPC ${method} HTTP ${response.status}`);
-    }
-    const body = await response.json();
-    if (body.error) {
-      fail(`RPC ${method}: ${JSON.stringify(body.error)}`);
-    }
-    return body.result;
-  };
-  const created = await rpc("createItem", {
-    title: "AppImage smoke note",
-    content_type: "note",
-    content: "# smoke",
-  });
-  if (!created?.id) {
-    fail(`createItem returned no id: ${JSON.stringify(created)}`);
-  }
-  await rpc("deleteItem", { itemId: created.id });
-  console.log("==> note create/delete OK");
-
   const lockPath = join(dataDir, "collector-service.lock");
-  if (!existsSync(lockPath)) {
-    fail("expected collector-service.lock while app is running");
+  if (!existsSync(lockPath) || statSync(lockPath).size !== 0) {
+    fail("collector-service.lock must exist as an empty 0-byte file");
   }
 
-  console.log("==> stop host via /api/shutdown, then SIGTERM app");
-  try {
-    const shutdown = await fetch(`${baseUrl}/api/shutdown`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Connection: "close",
-      },
-    });
-    console.log(`==> /api/shutdown HTTP ${shutdown.status}`);
-  } catch (error) {
-    console.warn(`==> /api/shutdown failed: ${error}`);
+  // 2. Verify PR_SET_DUMPABLE=0 on Collector processes (/proc/<pid>/environ unreadable)
+  const treePids = child.pid ? processTreePids(child.pid) : [];
+  for (const pid of treePids) {
+    try {
+      const comm = readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+      if (comm.includes("collector") || comm === "node") {
+        let envReadable = false;
+        try {
+          readFileSync(`/proc/${pid}/environ`);
+          envReadable = true;
+        } catch {
+          envReadable = false;
+        }
+        if (envReadable) {
+          fail(`/proc/${pid}/environ (${comm}) must not be readable (PR_SET_DUMPABLE=0)`);
+        }
+      }
+    } catch {
+      // process may have exited
+    }
+  }
+  console.log("==> PR_SET_DUMPABLE=0 verified on Collector processes");
+
+  // 3. Dedicated 0600 agent.sock + shims
+  const sockPath = join(runtimeDir, "com.collector.app", "agent.sock");
+  if (!existsSync(sockPath)) {
+    fail(`missing scoped agent socket at ${sockPath}`);
+  }
+  if ((statSync(sockPath).mode & 0o777) !== 0o600) {
+    fail(`agent.sock permissions must be 0600, got ${(statSync(sockPath).mode & 0o777).toString(8)}`);
   }
 
+  const cliShim = join(shimDir, "collector-cli");
+  const mcpShim = join(shimDir, "collector-mcp");
+  if (!existsSync(cliShim) || !existsSync(mcpShim)) {
+    fail("collector-cli / collector-mcp shims missing");
+  }
+
+  // 4. Zero-flag collector-cli works and internal UI RPCs are rejected
+  const healthOut = execFileSync(cliShim, ["health"], { env, encoding: "utf8" });
+  if (!JSON.parse(healthOut).healthy) {
+    fail(`collector-cli health failed: ${healthOut}`);
+  }
+  const createdOut = execFileSync(
+    cliShim,
+    ["create-item", "--title", "AppImage smoke note", "--type", "note", "--content", "# smoke"],
+    { env, encoding: "utf8" },
+  );
+  const created = JSON.parse(createdOut);
+  if (!created?.id) {
+    fail(`create-item returned no id: ${createdOut}`);
+  }
+  execFileSync(cliShim, ["delete-item", created.id], { env, encoding: "utf8" });
+
+  const internalRes = await ipcRpc(sockPath, "getDataDirectory");
+  if (internalRes.error?.code !== "unknown_method") {
+    fail(`expected unknown_method for getDataDirectory on agent.sock, got ${JSON.stringify(internalRes)}`);
+  }
+  console.log("==> zero-flag collector-cli + scoped agent.sock verified");
+
+  // 5. Clean SIGTERM shutdown
   const tree = child.pid ? processTreePids(child.pid) : [];
   signalPids(tree, "SIGTERM");
   const stopDeadline = Date.now() + 20_000;
   while (Date.now() < stopDeadline) {
-    if (!existsSync(lockPath) && child.exitCode !== null) {
-      break;
-    }
-    if (!existsSync(lockPath)) {
+    if (child.exitCode !== null) {
       break;
     }
     await delay(100);
   }
-  if (existsSync(lockPath) || child.exitCode === null) {
+  if (child.exitCode === null) {
     signalPids(child.pid ? processTreePids(child.pid) : [], "SIGKILL");
     stopProcessTree(child.pid);
-    try {
-      process.kill(-child.pid, "SIGKILL");
-    } catch {
-      child.kill("SIGKILL");
-    }
     await delay(500);
   }
 
-  if (existsSync(lockPath)) {
-    fail("collector-service.lock still present after app exit");
+  if (child.exitCode === null) {
+    fail("collector app did not exit after SIGTERM");
   }
   console.log("OK: packaged Tauri smoke passed");
 } finally {
@@ -298,11 +319,6 @@ try {
   }
   if (child.exitCode === null) {
     stopProcessTree(child.pid);
-    try {
-      process.kill(-child.pid, "SIGKILL");
-    } catch {
-      child.kill("SIGKILL");
-    }
   }
   rmSync(smokeRoot, { recursive: true, force: true });
 }

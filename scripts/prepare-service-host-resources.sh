@@ -228,6 +228,13 @@ if [[ ! -f "$WORKER_SRC" ]]; then
 fi
 cp -f "$WORKER_SRC" "$HOST_OUT/node-sql-worker.mjs"
 
+OS_NATIVE_SRC="$ROOT/packages/service/dist/host/host_os_native.node"
+if [[ ! -f "$OS_NATIVE_SRC" ]]; then
+  echo "FAIL: missing native OS addon at $OS_NATIVE_SRC" >&2
+  exit 1
+fi
+cp -f "$OS_NATIVE_SRC" "$HOST_OUT/host_os_native.node"
+
 echo "==> esbuild user CLI + MCP (#258) → $HOST_OUT/collector-{cli,mcp}.js"
 "$ESBUILD" "$USER_CLI_SRC" \
   --bundle \
@@ -507,7 +514,7 @@ echo "==> ABI probe: open :memory: DB + sharp with bundled Node"
   cd "$HOST_OUT"
   "./${NODE_BIN_NAME}" -e "require('better-sqlite3')(':memory:'); console.log('better-sqlite3 ok')"
   "./${NODE_BIN_NAME}" -e "require('sharp'); console.log('sharp ok')"
-  "./${NODE_BIN_NAME}" -e "require('@napi-rs/keyring'); console.log('keyring ok')"
+  "./${NODE_BIN_NAME}" -e "require('./host_os_native.node').setNonDumpable(); console.log('host_os_native ok')"
   "./${NODE_BIN_NAME}" -e "require('playwright'); console.log('playwright ok')"
   "./${NODE_BIN_NAME}" -e "require('onnxruntime-node'); console.log('onnxruntime-node ok')"
   "./${NODE_BIN_NAME}" -e "require('@fontsource/golos-text/package.json'); require('katex/package.json'); require('mermaid/package.json'); console.log('print assets ok')"
@@ -521,172 +528,96 @@ echo "==> smoke: bundled host --help"
   "./${NODE_BIN_NAME}" ./cli.js 2>&1 | head -5 || true
 )
 
-echo "==> smoke: bundled host serve READY + shutdown"
+echo "==> smoke: packaged host rejects manual serve without supervisor handshake"
 SMOKE_DATA="$(mktemp -d "${TMPDIR:-/tmp}/collector-host-bundle-smoke.XXXXXX")"
 (
   set -euo pipefail
   cd "$HOST_OUT"
-  "./${NODE_BIN_NAME}" ./cli.js serve \
-    --data-dir "$SMOKE_DATA" \
-    --config-dir "$SMOKE_DATA/config" \
-    --port 0 >"$SMOKE_DATA/out.log" 2>"$SMOKE_DATA/err.log" &
-  smoke_pid=$!
-  # On Windows/MSYS `$!` may not track the real Node PID; prefer lock.service_pid.
-  read_lock_service_pid() {
-    if [[ ! -f "$SMOKE_DATA/collector-service.lock" ]]; then
-      echo ""
-      return 0
-    fi
-    # Windows lock files are CRLF — do not require end-of-line after the pid.
-    node -e '
-const fs = require("fs");
-const text = fs.readFileSync(process.argv[1], "utf8");
-const m = /^service_pid=(\d+)/m.exec(text);
-process.stdout.write(m ? m[1] : "");
-' "$SMOKE_DATA/collector-service.lock"
-  }
-  kill_host_pid() {
-    local signal="$1"
-    local pid=""
-    pid="$(read_lock_service_pid)"
-    if [[ -z "$pid" ]]; then
-      pid="$smoke_pid"
-    fi
-    if [[ -z "$pid" ]]; then
-      return 0
-    fi
-    case "$(uname -s)" in
-      MINGW*|MSYS*|CYGWIN*)
-        # Git Bash kill often does not stop native Windows Node; use taskkill.
-        taskkill //PID "$pid" //T //F >/dev/null 2>&1 || true
-        ;;
-      *)
-        kill "-${signal}" "$pid" 2>/dev/null || true
-        ;;
-    esac
-  }
-  host_alive() {
-    local pid=""
-    pid="$(read_lock_service_pid)"
-    if [[ -n "$pid" ]]; then
-      case "$(uname -s)" in
-        MINGW*|MSYS*|CYGWIN*)
-          if tasklist //FI "PID eq $pid" 2>/dev/null | grep -q "$pid"; then
-            return 0
-          fi
-          ;;
-        *)
-          if kill -0 "$pid" 2>/dev/null; then
-            return 0
-          fi
-          ;;
-      esac
-    fi
-    if kill -0 "$smoke_pid" 2>/dev/null; then
-      return 0
-    fi
-    return 1
-  }
-  cleanup_smoke() {
-    if host_alive; then
-      kill_host_pid TERM
-      sleep 0.5
-      kill_host_pid KILL
-    fi
-    rm -rf "$SMOKE_DATA"
-  }
-  trap cleanup_smoke EXIT
-  for _ in $(seq 1 80); do
-    if grep -q 'COLLECTOR_SERVICE_READY ' "$SMOKE_DATA/out.log" 2>/dev/null; then
-      break
-    fi
-    if ! host_alive; then
-      echo "FAIL: packaged host exited before READY" >&2
-      cat "$SMOKE_DATA/err.log" >&2 || true
-      exit 1
-    fi
-    sleep 0.1
-  done
-  if ! grep -q 'COLLECTOR_SERVICE_READY ' "$SMOKE_DATA/out.log"; then
-    echo "FAIL: packaged host READY timeout" >&2
-    cat "$SMOKE_DATA/err.log" >&2 || true
+  set +e
+  "./${NODE_BIN_NAME}" ./cli.js serve --data-dir "$SMOKE_DATA" --port 0 </dev/null >"$SMOKE_DATA/manual.out" 2>"$SMOKE_DATA/manual.err"
+  manual_code=$?
+  set -e
+  if [[ "$manual_code" -eq 0 ]]; then
+    echo "FAIL: packaged host serve without supervisor handshake must exit non-zero" >&2
     exit 1
   fi
-  ready_line="$(grep 'COLLECTOR_SERVICE_READY ' "$SMOKE_DATA/out.log" | head -1)"
-  if ! grep -q 'wsEventsUrl' <<<"$ready_line"; then
-    echo "FAIL: packaged READY missing wsEventsUrl: $ready_line" >&2
-    exit 1
-  fi
-  token="$(tr -d '\n' < "$SMOKE_DATA/collector-service.host-token")"
-  base_url="$(
-    node -e 'const l=process.argv[1]; const j=JSON.parse(l.slice(l.indexOf("{"))); process.stdout.write(j.baseUrl)' \
-      "$ready_line"
-  )"
-  code="$(curl -s -o "$SMOKE_DATA/shutdown.json" -w "%{http_code}" \
-    -X POST -H "Authorization: Bearer ${token}" -H "Connection: close" \
-    "${base_url}/api/shutdown")"
-  if [[ "$code" != "200" ]]; then
-    echo "FAIL: packaged /api/shutdown HTTP $code" >&2
-    cat "$SMOKE_DATA/shutdown.json" >&2 || true
-    exit 1
-  fi
-  # Success = lock released (sole-writer contract). Do not trust bash $! alone.
-  for _ in $(seq 1 80); do
-    if [[ ! -f "$SMOKE_DATA/collector-service.lock" ]]; then
-      break
-    fi
-    sleep 0.1
-  done
-  if [[ -f "$SMOKE_DATA/collector-service.lock" ]]; then
-    kill_host_pid TERM
-    for _ in $(seq 1 50); do
-      if [[ ! -f "$SMOKE_DATA/collector-service.lock" ]]; then
-        break
-      fi
-      sleep 0.1
-    done
-  fi
-  if [[ -f "$SMOKE_DATA/collector-service.lock" ]]; then
-    if host_alive; then
-      echo "FAIL: packaged host still alive; lock not released" >&2
-      cat "$SMOKE_DATA/err.log" >&2 || true
-      exit 1
-    fi
-    # Hard-stop paths (esp. Windows taskkill) can skip process "exit" hooks.
-    echo "WARN: removing stale collector-service.lock after host process exited" >&2
-    rm -f "$SMOKE_DATA/collector-service.lock"
-  fi
-  trap - EXIT
   rm -rf "$SMOKE_DATA"
-  echo "    packaged host READY → shutdown OK"
+  echo "    manual cli.js serve rejected (code=$manual_code)"
 )
 
-echo "==> smoke: packaged CLI/MCP entrypoints (#258)"
+echo "==> smoke: packaged host supervised READY + stdin EOF shutdown"
+SMOKE_DATA="$(mktemp -d "${TMPDIR:-/tmp}/collector-host-bundle-smoke.XXXXXX")"
+(
+  set -euo pipefail
+  cd "$HOST_OUT"
+  if [[ "$IS_WIN" -eq 1 ]]; then
+    SOCK_PATH="\\\\.\\pipe\\collector-bundle-smoke-$$"
+  else
+    SOCK_PATH="$SMOKE_DATA/agent.sock"
+  fi
+  COLLECTOR_TEST_AGENT_IPC_PATH="$SOCK_PATH" \
+    "./${NODE_BIN_NAME}" -e '
+const { spawn } = require("child_process");
+const fs = require("fs");
+const path = require("path");
+const dataDir = process.argv[1];
+const child = spawn(process.execPath, ["./cli.js", "serve", "--data-dir", dataDir, "--config-dir", path.join(dataDir, "config"), "--port", "0"], {
+  stdio: ["pipe", "pipe", "pipe"],
+  env: process.env,
+});
+child.stdin.write("COLLECTOR_SUPERVISOR_HANDSHAKE " + JSON.stringify({ version: 1, token: "0123456789abcdef0123456789abcdef" }) + "\n");
+let out = "";
+child.stdout.on("data", (c) => {
+  out += c.toString("utf8");
+  const idx = out.indexOf("COLLECTOR_SERVICE_READY ");
+  if (idx >= 0 && out.indexOf("\n", idx) >= 0) {
+    const line = out.slice(idx, out.indexOf("\n", idx));
+    const ready = JSON.parse(line.slice("COLLECTOR_SERVICE_READY ".length));
+    if (!ready.wsEventsUrl || !ready.baseUrl) process.exit(1);
+    if (fs.existsSync(path.join(dataDir, "collector-service.host-token"))) process.exit(1);
+    if (fs.existsSync(path.join(dataDir, "collector-service.base-url"))) process.exit(1);
+    const lockPath = path.join(dataDir, "collector-service.lock");
+    if (!fs.existsSync(lockPath) || fs.statSync(lockPath).size !== 0) process.exit(1);
+    child.stdin.end();
+  }
+});
+child.stderr.on("data", (c) => process.stderr.write(c));
+child.on("exit", (code) => {
+  if (code !== 0) process.exit(code || 1);
+  process.exit(0);
+});
+setTimeout(() => { child.kill("SIGKILL"); process.exit(1); }, 25000);
+' "$SMOKE_DATA"
+  rm -rf "$SMOKE_DATA"
+  echo "    packaged host supervised READY → stdin EOF shutdown OK"
+)
+
+echo "==> smoke: packaged CLI/MCP entrypoints (#258 / #1015)"
 (
   cd "$HOST_OUT"
   set +e
   out_cli="$("./${NODE_BIN_NAME}" ./collector-cli.js 2>&1)"
   code_cli=$?
-  out_mcp="$("./${NODE_BIN_NAME}" ./collector-mcp.js 2>&1)"
+  out_mcp="$("./${NODE_BIN_NAME}" ./collector-mcp.js --data-dir /tmp/nope 2>&1)"
   code_mcp=$?
   set -e
   echo "$out_cli" | head -3
   echo "$out_mcp" | head -3
   if [[ "$code_cli" -eq 0 ]]; then
-    echo "FAIL: collector-cli.js without endpoint should be non-zero" >&2
+    echo "FAIL: collector-cli.js without command should be non-zero" >&2
     exit 1
   fi
-  if ! grep -qE 'Usage: collector-cli|Host endpoint required|Service endpoint required|base-url|data-dir|COLLECTOR_SERVICE' <<<"$out_cli"; then
-    echo "FAIL: collector-cli.js missing usage/endpoint message" >&2
+  if ! grep -qE 'Usage: collector-cli' <<<"$out_cli"; then
+    echo "FAIL: collector-cli.js missing usage message" >&2
     echo "$out_cli" >&2
     exit 1
   fi
   if [[ "$code_mcp" -eq 0 ]]; then
-    echo "FAIL: collector-mcp.js without endpoint should be non-zero" >&2
+    echo "FAIL: collector-mcp.js with --data-dir should be non-zero" >&2
     exit 1
   fi
-  if ! grep -qE 'Host endpoint required|Service endpoint required|base-url|data-dir|COLLECTOR_SERVICE' <<<"$out_mcp"; then
-    echo "FAIL: collector-mcp.js missing endpoint message" >&2
+  if ! grep -qE 'no longer supported' <<<"$out_mcp"; then
+    echo "FAIL: collector-mcp.js did not reject --data-dir" >&2
     echo "$out_mcp" >&2
     exit 1
   fi
@@ -701,20 +632,15 @@ echo "==> smoke: collector-mcp.js standalone (no node_modules / sharp)"
   cp -f "$HOST_OUT/collector-mcp.js" "$ISOLATED/collector-mcp.js"
   chmod +x "$ISOLATED/${NODE_BIN_NAME}" 2>/dev/null || true
   set +e
-  out_iso="$("$ISOLATED/${NODE_BIN_NAME}" "$ISOLATED/collector-mcp.js" 2>&1)"
+  out_iso="$("$ISOLATED/${NODE_BIN_NAME}" "$ISOLATED/collector-mcp.js" --data-dir /tmp/nope 2>&1)"
   code_iso=$?
   set -e
   if [[ "$code_iso" -eq 0 ]]; then
-    echo "FAIL: isolated collector-mcp.js without endpoint should be non-zero" >&2
+    echo "FAIL: isolated collector-mcp.js with --data-dir should be non-zero" >&2
     exit 1
   fi
   if grep -qiE 'Cannot find module .*sharp|Cannot find module .*(better-sqlite3|playwright)' <<<"$out_iso"; then
     echo "FAIL: collector-mcp.js must not require native modules outside the bundle" >&2
-    echo "$out_iso" >&2
-    exit 1
-  fi
-  if ! grep -qE 'Host endpoint required|Service endpoint required|base-url|data-dir|COLLECTOR_SERVICE' <<<"$out_iso"; then
-    echo "FAIL: isolated collector-mcp.js missing endpoint message" >&2
     echo "$out_iso" >&2
     exit 1
   fi
@@ -779,6 +705,10 @@ if [[ ! -f "$HOST_OUT/node_modules/mermaid/dist/mermaid.min.js" ]]; then
 fi
 if [[ ! -f "$HOST_OUT/node-sql-worker.mjs" ]]; then
   echo "FAIL: missing node-sql-worker.mjs next to cli.js" >&2
+  exit 1
+fi
+if [[ ! -f "$HOST_OUT/host_os_native.node" ]]; then
+  echo "FAIL: missing host_os_native.node next to cli.js" >&2
   exit 1
 fi
 if [[ ! -f "$HOST_OUT/bin/${FFMPEG_BIN_NAME}" ]]; then

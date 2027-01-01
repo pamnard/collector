@@ -1,16 +1,14 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { startServiceHost } from "@collector/service/host";
 import { cliArgs, useTempDataDirs } from "./cli-integration-test-harness.js";
 import { runCollectorCli } from "./run.js";
 
 describe("collector CLI media (#353 / #922)", () => {
-  const { mktemp } = useTempDataDirs();
+  const { mktemp, startHost } = useTempDataDirs();
 
   it("media attach/list/replace/delete/set-cover (#353)", async () => {
-    const dataDir = mktemp("collector-cli-media-");
-    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0 });
+    const { host, dataDir } = await startHost("collector-cli-media-");
     try {
       const createOut: string[] = [];
       const createCode = await runCollectorCli(
@@ -72,11 +70,11 @@ describe("collector CLI media (#353 / #922)", () => {
         },
       );
       expect(listCode).toBe(0);
-      expect(
-        (JSON.parse(listOut.join("\n")) as Array<{ id: string }>).some(
-          (m) => m.id === attached.id,
-        ),
-      ).toBe(true);
+      const listedMedia = JSON.parse(listOut.join("\n")) as Array<
+        Record<string, unknown>
+      >;
+      expect(listedMedia.some((m) => m.id === attached.id)).toBe(true);
+      expect(listedMedia[0]).not.toHaveProperty("absolute_path");
 
       const replaceOut: string[] = [];
       const replaceCode = await runCollectorCli(

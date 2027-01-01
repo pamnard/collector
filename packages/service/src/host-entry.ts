@@ -32,26 +32,25 @@ export {
 } from "./host/wire/framing.js";
 
 export {
-  SERVICE_HOST_TOKEN_ENV,
-  SERVICE_HOST_TOKEN_FILENAME,
-  defaultServiceHostTokenPath,
   generateServiceHostToken,
-  readServiceHostTokenFile,
-  removeServiceHostTokenFile,
-  resolveServiceHostToken,
-  writeServiceHostTokenFile,
+  tokensEqual,
 } from "./host/wire/auth.js";
 
 export {
-  SERVICE_HOST_BASE_URL_ENV,
-  SERVICE_HOST_BASE_URL_FILENAME,
-  defaultServiceHostBaseUrlPath,
-  readServiceHostBaseUrlFile,
-  removeServiceHostBaseUrlFile,
-  resolveServiceHostBaseUrl,
-  writeServiceHostBaseUrlFile,
-  type ResolveServiceHostBaseUrlOptions,
-} from "./host/wire/base-url.js";
+  TEST_AGENT_IPC_PATH_ENV,
+  isNamedPipePath,
+  resolveAgentIpcPath,
+  type ResolveAgentIpcPathOptions,
+} from "./host/wire/agent-ipc-path.js";
+
+export {
+  PUBLIC_AGENT_WIRE_METHODS,
+  createPublicAgentWireRequestHandler,
+  isPublicAgentWireMethod,
+  sanitizePublicAgentApiError,
+  sanitizePublicAgentMessage,
+  type PublicAgentWireMethod,
+} from "./host/wire/public-agent-dispatch.js";
 
 export type {
   HostWireClient,

@@ -19,15 +19,12 @@ import {
   createDomainWireRequestHandler,
   createHostHttpEventsHub,
   createServiceDomainRuntime,
-  defaultServiceHostTokenPath,
   generateServiceHostToken,
   handleHttpRpc,
   isValidBearer,
-  resolveServiceHostToken,
   SERVICE_HOST_EVENTS,
   startServiceHost,
   writeJson,
-  writeServiceHostTokenFile,
   writeUnauthorized,
   type ServiceDomainRuntime,
 } from "@collector/service/host";
@@ -76,7 +73,6 @@ async function startIndexHostWithRuntime(dataDir: string): Promise<{
   await runtime.vaults.ensureActiveVault();
 
   const token = generateServiceHostToken();
-  await writeServiceHostTokenFile(defaultServiceHostTokenPath(dataDir), token);
 
   const eventsHub = createHostHttpEventsHub({ expectedToken: token });
   const domainDispatch = createDomainWireRequestHandler(runtime);
@@ -160,11 +156,11 @@ describe("createHostIndexPort (#767 / #888)", () => {
 
   it("getDerivedCatchUpStatus reflects host seed RPC over startServiceHost wire", async () => {
     const dataDir = tempDataDir("collector-index-catchup-get-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
       const transport = await dialIndexTransport(
         host.baseUrl,
-        await resolveServiceHostToken({ dataDir }),
+        host.hostToken,
       );
       try {
         await createCollectorHostService(transport).boot.ensureActiveVault();
@@ -262,11 +258,11 @@ describe("createHostIndexPort (#767 / #888)", () => {
 
   it("subscribeVaultIndexSyncStatus receives live sync progression over WS", async () => {
     const dataDir = tempDataDir("collector-index-sync-sub-");
-    const host = await startServiceHost({ dataDir, port: 0 });
+    const host = await startServiceHost({ dataDir, port: 0, agentIpcPath: null });
     try {
       const transport = await dialIndexTransport(
         host.baseUrl,
-        await resolveServiceHostToken({ dataDir }),
+        host.hostToken,
       );
       try {
         const service = createCollectorHostService(transport);

@@ -44,7 +44,7 @@ type McpItem = Omit<ItemFile, "vault_id" | "collection_ids" | "tag_ids"> & {
   tags: string[];
 };
 
-type McpMedia = Omit<MediaFileMeta | MediaWithPath, "item_id">;
+type McpMedia = Omit<MediaFileMeta | MediaWithPath, "item_id" | "absolute_path">;
 
 async function resolveTagNames(
   client: CollectorHostServiceClient,
@@ -97,8 +97,9 @@ async function projectMcpItem(
 }
 
 function projectMcpMedia(media: MediaFileMeta | MediaWithPath): McpMedia {
-  const { item_id: _itemId, ...rest } = media;
-  return rest;
+  const { item_id: _itemId, ...rest } = media as MediaWithPath;
+  const { absolute_path: _abs, ...clean } = rest;
+  return clean;
 }
 
 type ToolName = (typeof COLLECTOR_MCP_TOOL_DEFS)[number]["name"];

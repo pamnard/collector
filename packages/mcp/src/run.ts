@@ -1,16 +1,10 @@
 /**
- * `collector-mcp` — stdio MCP over the living domain host HTTP API (#556).
- * Never opens SQLite; dials an already-running host only.
+ * `collector-mcp` — stdio MCP over the local Collector agent IPC (#556 / #1015).
  */
 
-import { formatHostConnectFailure } from "@collector/service/host-credentials";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { existsSync } from "node:fs";
-import {
-  McpEndpointError,
-  parseMcpEndpointArgs,
-} from "./endpoint.js";
-import { createMcpHostSession } from "./host-session.js";
+import { McpEndpointError, parseMcpEndpointArgs } from "./endpoint.js";
+import { createMcpHostSession, formatMcpError } from "./host-session.js";
 import { createCollectorMcpServer } from "./server.js";
 
 export type RunCollectorMcpIo = {
@@ -18,23 +12,9 @@ export type RunCollectorMcpIo = {
   stderr: (line: string) => void;
 };
 
-function isDataDirOnly(parsed: {
-  baseUrl?: string;
-  dataDir?: string;
-  token?: string;
-}): boolean {
-  return (
-    parsed.token === undefined &&
-    parsed.baseUrl === undefined &&
-    parsed.dataDir !== undefined &&
-    parsed.dataDir.trim() !== ""
-  );
-}
-
 /**
- * Parse args, dial the living host over HTTP (or lazy for --data-dir only),
+ * Parse args (must have zero connection flags), create lazy IPC session,
  * attach stdio MCP transport.
- * Returns process exit code (0 = connected and serving; non-zero = failure).
  */
 export async function runCollectorMcp(
   argv: string[],
@@ -53,29 +33,11 @@ export async function runCollectorMcp(
     return 2;
   }
 
-  if (isDataDirOnly(parsed)) {
-    const dataDir = parsed.dataDir!.trim();
-    if (!existsSync(dataDir)) {
-      io.stderr(`data-dir does not exist: ${dataDir}`);
-      return 2;
-    }
-  }
-
   let session;
   try {
-    session = await createMcpHostSession(parsed, {
-      lazy: isDataDirOnly(parsed),
-    });
+    session = await createMcpHostSession(parsed);
   } catch (error) {
-    if (error instanceof McpEndpointError) {
-      io.stderr(error.message);
-      return 2;
-    }
-    const endpointLabel =
-      parsed.baseUrl?.trim() ||
-      parsed.dataDir?.trim() ||
-      "Collector host";
-    io.stderr(formatHostConnectFailure(error, endpointLabel));
+    io.stderr(formatMcpError(error));
     return 1;
   }
 

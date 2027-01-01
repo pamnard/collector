@@ -1,14 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { startServiceHost } from "@collector/service/host";
 import { cliArgs, useTempDataDirs } from "./cli-integration-test-harness.js";
 import { runCollectorCli } from "./run.js";
 
 describe("collector CLI items (#172 / #173 / #922)", () => {
-  const { mktemp } = useTempDataDirs();
+  const { startHost } = useTempDataDirs();
 
   it("search and get-item round-trip via HTTP (empty vault)", async () => {
-    const dataDir = mktemp("collector-cli-rw-");
-    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0 });
+    const { host, dataDir } = await startHost("collector-cli-rw-");
     try {
       const out: string[] = [];
       const searchCode = await runCollectorCli(
@@ -41,8 +39,7 @@ describe("collector CLI items (#172 / #173 / #922)", () => {
   });
 
   it("create/update/source/tags/delete item via HTTP (#173)", async () => {
-    const dataDir = mktemp("collector-cli-write-");
-    const host = await startServiceHost({ dataDir, host: "127.0.0.1", port: 0 });
+    const { host, dataDir } = await startHost("collector-cli-write-");
     try {
       const createdOut: string[] = [];
       const createCode = await runCollectorCli(
@@ -173,13 +170,11 @@ describe("collector CLI items (#172 / #173 / #922)", () => {
       );
       expect(deleteCode).toBe(0);
 
+      await host.close();
+
       const refuse: string[] = [];
       const refuseCode = await runCollectorCli(
         [
-          "--base-url",
-          "http://127.0.0.1:1",
-          "--token",
-          "unused",
           "create-item",
           "--title",
           "nope",
@@ -190,9 +185,7 @@ describe("collector CLI items (#172 / #173 / #922)", () => {
         },
       );
       expect(refuseCode).toBe(1);
-      expect(refuse.join("\n")).toMatch(
-        /not running|not_connected|Failed to reach|token file missing/i,
-      );
+      expect(refuse.join("\n")).toBe("Collector is not running");
     } finally {
       await host.close();
     }

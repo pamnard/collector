@@ -7,10 +7,13 @@ use thiserror::Error;
 
 const PACKAGED_HOST_DIR: &str = "collector-service-host";
 const NODE_SQL_WORKER: &str = "node-sql-worker.mjs";
-const MCP_BIN_DIR: &str = "mcp-bin";
+const HOST_OS_NATIVE: &str = "host_os_native.node";
+const CLI_RUNTIME_DIR: &str = "cli-runtime";
+const LEGACY_MCP_BIN_DIR: &str = "mcp-bin";
 const MCP_BIN_STAMP: &str = ".stamp";
 const MCP_JS: &str = "collector-mcp.js";
 const CLI_JS: &str = "collector-cli.js";
+const SHIM_BIN_DIR_ENV: &str = "COLLECTOR_SHIM_BIN_DIR";
 
 #[cfg(windows)]
 const NODE_BINARY: &str = "node.exe";
@@ -82,6 +85,7 @@ pub fn find_packaged_host_in_roots(
             let node_bin = require_packaged_file(&node_bin_path)?;
             let mcp_command = require_packaged_file(&host_dir.join(MCP_COMMAND))?;
             let _worker = require_packaged_file(&host_dir.join(NODE_SQL_WORKER))?;
+            let _os_native = require_packaged_file(&host_dir.join(HOST_OS_NATIVE))?;
             let _mermaid = require_packaged_file(
                 &host_dir
                     .join("node_modules")
@@ -151,48 +155,57 @@ pub fn resolve_dev_mcp_cli() -> Result<PathBuf, HostRuntimeError> {
     }
 }
 
-/// True when the packaged host lives on an ephemeral mount (AppImage / DMG / AppTranslocation).
-pub fn is_ephemeral_packaged_path(
-    path: &Path,
-    appimage: Option<&OsStr>,
-    appdir: Option<&OsStr>,
-) -> bool {
-    if appimage.is_some_and(|value| !value.is_empty()) {
-        return true;
+pub fn resolve_user_shim_bin_dir() -> Result<PathBuf, HostRuntimeError> {
+    if let Some(override_dir) = std::env::var_os(SHIM_BIN_DIR_ENV) {
+        if !override_dir.is_empty() {
+            return Ok(PathBuf::from(override_dir));
+        }
     }
-    if appdir.is_some_and(|value| !value.is_empty()) {
-        return true;
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| HostRuntimeError::SyncMcpBin {
+                path: PathBuf::from("LOCALAPPDATA"),
+                source: io::Error::new(io::ErrorKind::NotFound, "LOCALAPPDATA is not set"),
+            })?;
+        return Ok(PathBuf::from(base).join("Programs").join("Collector").join("bin"));
     }
-    let text = path.to_string_lossy();
-    text.contains("/.mount_")
-        || text.contains("/appimage_extracted_")
-        || text.contains("/Volumes/")
-        || text.contains("/AppTranslocation/")
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| HostRuntimeError::SyncMcpBin {
+                path: PathBuf::from("HOME"),
+                source: io::Error::new(io::ErrorKind::NotFound, "HOME is not set"),
+            })?;
+        Ok(PathBuf::from(home).join(".local").join("bin"))
+    }
 }
 
-pub fn is_ephemeral_packaged_runtime(runtime: &PackagedHostRuntime) -> bool {
-    is_ephemeral_packaged_path(
-        &runtime.mcp_command,
-        std::env::var_os("APPIMAGE").as_deref(),
-        std::env::var_os("APPDIR").as_deref(),
-    )
-}
-
-/// Copy standalone node + MCP/CLI wrappers into `<data_dir>/mcp-bin` when needed.
-/// Returns the stable path to `collector-mcp` (or `.cmd` on Windows).
-pub fn sync_standalone_mcp_bin(
+/// Sync standalone node + MCP/CLI bundles into `<cache_dir>/cli-runtime` and
+/// write stable user-facing wrappers `collector-mcp` + `collector-cli` into `shim_bin_dir`.
+/// Removes any legacy `<data_dir>/mcp-bin` directory.
+pub fn sync_standalone_agent_bins(
     runtime: &PackagedHostRuntime,
-    data_dir: &Path,
+    cache_dir: &Path,
+    shim_bin_dir: &Path,
+    legacy_data_dir: Option<&Path>,
     version: &str,
 ) -> Result<PathBuf, HostRuntimeError> {
+    if let Some(data_dir) = legacy_data_dir {
+        let legacy_dir = data_dir.join(LEGACY_MCP_BIN_DIR);
+        if legacy_dir.exists() {
+            let _ = fs::remove_dir_all(legacy_dir);
+        }
+    }
+
     let host_dir = runtime
         .mcp_command
         .parent()
         .ok_or_else(|| HostRuntimeError::MissingPackagedFile(runtime.mcp_command.clone()))?;
     let mcp_js = require_packaged_file(&host_dir.join(MCP_JS))?;
     let cli_js = require_packaged_file(&host_dir.join(CLI_JS))?;
-    let mcp_wrapper = require_packaged_file(&host_dir.join(MCP_COMMAND))?;
-    let cli_wrapper = require_packaged_file(&host_dir.join(CLI_COMMAND))?;
     let node_bin = require_packaged_file(&runtime.node_bin)?;
 
     let mcp_js_len = fs::metadata(&mcp_js)
@@ -201,39 +214,60 @@ pub fn sync_standalone_mcp_bin(
             source,
         })?
         .len();
-    let stamp_body = format!("{version}\n{mcp_js_len}\n");
+    let cli_js_len = fs::metadata(&cli_js)
+        .map_err(|source| HostRuntimeError::SyncMcpBin {
+            path: cli_js.clone(),
+            source,
+        })?
+        .len();
 
-    let out_dir = data_dir.join(MCP_BIN_DIR);
-    let stamp_path = out_dir.join(MCP_BIN_STAMP);
-    let out_mcp = out_dir.join(MCP_COMMAND);
+    let runtime_dir = cache_dir.join(CLI_RUNTIME_DIR);
+    let runtime_node = runtime_dir.join(NODE_BINARY);
+    let runtime_mcp_js = runtime_dir.join(MCP_JS);
+    let runtime_cli_js = runtime_dir.join(CLI_JS);
+    let shim_mcp = shim_bin_dir.join(MCP_COMMAND);
+    let shim_cli = shim_bin_dir.join(CLI_COMMAND);
+
+    let stamp_body = format!(
+        "{version}\n{mcp_js_len}\n{cli_js_len}\n{}\n",
+        runtime_dir.display()
+    );
+    let stamp_path = runtime_dir.join(MCP_BIN_STAMP);
     let current_stamp = fs::read_to_string(&stamp_path).unwrap_or_default();
     if current_stamp == stamp_body
-        && out_mcp.is_file()
-        && out_dir.join(NODE_BINARY).is_file()
-        && out_dir.join(MCP_JS).is_file()
+        && runtime_node.is_file()
+        && runtime_mcp_js.is_file()
+        && runtime_cli_js.is_file()
+        && shim_mcp.is_file()
+        && shim_cli.is_file()
     {
-        return Ok(out_mcp);
+        return Ok(shim_mcp);
     }
 
-    fs::create_dir_all(&out_dir).map_err(|source| HostRuntimeError::SyncMcpBin {
-        path: out_dir.clone(),
+    fs::create_dir_all(&runtime_dir).map_err(|source| HostRuntimeError::SyncMcpBin {
+        path: runtime_dir.clone(),
+        source,
+    })?;
+    fs::create_dir_all(shim_bin_dir).map_err(|source| HostRuntimeError::SyncMcpBin {
+        path: shim_bin_dir.to_path_buf(),
         source,
     })?;
 
-    atomic_copy_file(&node_bin, &out_dir.join(NODE_BINARY))?;
-    atomic_copy_file(&mcp_js, &out_dir.join(MCP_JS))?;
-    atomic_copy_file(&cli_js, &out_dir.join(CLI_JS))?;
-    atomic_copy_file(&mcp_wrapper, &out_mcp)?;
-    atomic_copy_file(&cli_wrapper, &out_dir.join(CLI_COMMAND))?;
+    atomic_copy_file(&node_bin, &runtime_node)?;
+    atomic_copy_file(&mcp_js, &runtime_mcp_js)?;
+    atomic_copy_file(&cli_js, &runtime_cli_js)?;
+
+    write_shim_wrapper(&shim_mcp, &runtime_node, &runtime_mcp_js)?;
+    write_shim_wrapper(&shim_cli, &runtime_node, &runtime_cli_js)?;
 
     #[cfg(unix)]
     {
-        set_executable(&out_dir.join(NODE_BINARY))?;
-        set_executable(&out_mcp)?;
-        set_executable(&out_dir.join(CLI_COMMAND))?;
+        set_executable(&runtime_node)?;
+        set_executable(&shim_mcp)?;
+        set_executable(&shim_cli)?;
     }
 
-    let stamp_tmp = out_dir.join(".stamp.tmp");
+    let stamp_tmp = runtime_dir.join(".stamp.tmp");
     fs::write(&stamp_tmp, &stamp_body).map_err(|source| HostRuntimeError::SyncMcpBin {
         path: stamp_tmp.clone(),
         source,
@@ -243,7 +277,45 @@ pub fn sync_standalone_mcp_bin(
         source,
     })?;
 
-    Ok(out_mcp)
+    Ok(shim_mcp)
+}
+
+fn write_shim_wrapper(
+    dest: &Path,
+    node_bin: &Path,
+    entry_js: &Path,
+) -> Result<(), HostRuntimeError> {
+    #[cfg(windows)]
+    let body = format!(
+        "@echo off\r\n\"{}\" \"{}\" %*\r\n",
+        node_bin.display(),
+        entry_js.display()
+    );
+    #[cfg(not(windows))]
+    let body = format!(
+        "#!/bin/sh\nexec '{}' '{}' \"$@\"\n",
+        shell_escape_single_quotes(&node_bin.to_string_lossy()),
+        shell_escape_single_quotes(&entry_js.to_string_lossy()),
+    );
+
+    let file_name = dest
+        .file_name()
+        .ok_or_else(|| HostRuntimeError::MissingPackagedFile(dest.to_path_buf()))?;
+    let tmp = dest.with_file_name(format!(".{}.tmp", file_name.to_string_lossy()));
+    fs::write(&tmp, body).map_err(|source| HostRuntimeError::SyncMcpBin {
+        path: tmp.clone(),
+        source,
+    })?;
+    fs::rename(&tmp, dest).map_err(|source| HostRuntimeError::SyncMcpBin {
+        path: dest.to_path_buf(),
+        source,
+    })?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn shell_escape_single_quotes(raw: &str) -> String {
+    raw.replace('\'', "'\"'\"'")
 }
 
 fn atomic_copy_file(src: &Path, dest: &Path) -> Result<(), HostRuntimeError> {
@@ -346,6 +418,7 @@ mod tests {
         fs::write(host_dir.join(MCP_JS), b"// mcp bundle\n")?;
         fs::write(host_dir.join(CLI_JS), b"// cli bundle\n")?;
         fs::write(host_dir.join(NODE_SQL_WORKER), b"export {};\n")?;
+        fs::write(host_dir.join(HOST_OS_NATIVE), b"native")?;
         fs::create_dir_all(
             host_dir
                 .join("node_modules")
@@ -475,6 +548,7 @@ mod tests {
         fs::write(host_dir.join("cli.js"), b"// host")?;
         fs::write(host_dir.join(MCP_COMMAND), b"mcp")?;
         fs::write(host_dir.join(NODE_SQL_WORKER), b"export {};\n")?;
+        fs::write(host_dir.join(HOST_OS_NATIVE), b"native")?;
 
         let error = find_packaged_host_in_roots(&[root.path().to_path_buf()])
             .expect_err("missing bundled Node must be an error");
@@ -570,74 +644,59 @@ mod tests {
     }
 
     #[test]
-    fn detects_ephemeral_appimage_and_volumes() {
-        assert!(is_ephemeral_packaged_path(
-            Path::new("/opt/Collector/resources/collector-service-host/collector-mcp"),
-            Some(OsStr::new("/home/user/Collector.AppImage")),
-            None,
-        ));
-        assert!(is_ephemeral_packaged_path(
-            Path::new("/tmp/.mount_CollecXXXX/usr/lib/Collector/resources/collector-service-host/collector-mcp"),
-            None,
-            None,
-        ));
-        assert!(is_ephemeral_packaged_path(
-            Path::new("/tmp/appimage_extracted_123/usr/lib/Collector/resources/collector-service-host/collector-mcp"),
-            None,
-            None,
-        ));
-        assert!(is_ephemeral_packaged_path(
-            Path::new("/Volumes/Collector/Collector.app/Contents/Resources/collector-service-host/collector-mcp"),
-            None,
-            None,
-        ));
-        assert!(is_ephemeral_packaged_path(
-            Path::new("/private/var/folders/xx/AppTranslocation/abc/Collector.app/Contents/Resources/collector-service-host/collector-mcp"),
-            None,
-            None,
-        ));
-        assert!(!is_ephemeral_packaged_path(
-            Path::new("/usr/lib/Collector/resources/collector-service-host/collector-mcp"),
-            None,
-            None,
-        ));
-        assert!(!is_ephemeral_packaged_path(
-            Path::new("/Applications/Collector.app/Contents/Resources/collector-service-host/collector-mcp"),
-            None,
-            None,
-        ));
-    }
-
-    #[test]
-    fn syncs_standalone_mcp_bin_once_per_version() -> Result<(), Box<dyn std::error::Error>> {
+    fn syncs_standalone_agent_bins_and_cleans_legacy_mcp_bin(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let root = tempdir()?;
         let host_dir = root.path().join(PACKAGED_HOST_DIR);
         create_packaged_host(&host_dir)?;
         let runtime = find_packaged_host_in_roots(&[root.path().to_path_buf()])?
             .ok_or("packaged host was not found")?;
         let data_dir = root.path().join("data");
+        let cache_dir = root.path().join("cache");
+        let shim_dir = root.path().join("bin");
+        fs::create_dir_all(data_dir.join(LEGACY_MCP_BIN_DIR))?;
 
-        let first = sync_standalone_mcp_bin(&runtime, &data_dir, "0.1.40")?;
-        assert_eq!(first, data_dir.join(MCP_BIN_DIR).join(MCP_COMMAND));
-        assert!(data_dir.join(MCP_BIN_DIR).join(NODE_BINARY).is_file());
-        assert!(data_dir.join(MCP_BIN_DIR).join(MCP_JS).is_file());
-        let stamp_after_first = fs::read_to_string(data_dir.join(MCP_BIN_DIR).join(MCP_BIN_STAMP))?;
+        let first = sync_standalone_agent_bins(
+            &runtime,
+            &cache_dir,
+            &shim_dir,
+            Some(&data_dir),
+            "0.1.44",
+        )?;
+        assert_eq!(first, shim_dir.join(MCP_COMMAND));
+        assert!(shim_dir.join(CLI_COMMAND).is_file());
+        assert!(!data_dir.join(LEGACY_MCP_BIN_DIR).exists());
+        let runtime_dir = cache_dir.join(CLI_RUNTIME_DIR);
+        assert!(runtime_dir.join(NODE_BINARY).is_file());
+        assert!(runtime_dir.join(MCP_JS).is_file());
+        assert!(runtime_dir.join(CLI_JS).is_file());
+        let stamp_after_first = fs::read_to_string(runtime_dir.join(MCP_BIN_STAMP))?;
 
-        // Same version → stamp unchanged (skip rewrite).
-        let second = sync_standalone_mcp_bin(&runtime, &data_dir, "0.1.40")?;
+        let second = sync_standalone_agent_bins(
+            &runtime,
+            &cache_dir,
+            &shim_dir,
+            Some(&data_dir),
+            "0.1.44",
+        )?;
         assert_eq!(second, first);
         assert_eq!(
-            fs::read_to_string(data_dir.join(MCP_BIN_DIR).join(MCP_BIN_STAMP))?,
+            fs::read_to_string(runtime_dir.join(MCP_BIN_STAMP))?,
             stamp_after_first
         );
 
-        // New version → stamp updates.
         fs::write(host_dir.join(MCP_JS), b"// mcp bundle v2\n")?;
-        let third = sync_standalone_mcp_bin(&runtime, &data_dir, "0.1.41")?;
+        let third = sync_standalone_agent_bins(
+            &runtime,
+            &cache_dir,
+            &shim_dir,
+            Some(&data_dir),
+            "0.1.45",
+        )?;
         assert_eq!(third, first);
-        let stamp_after_third = fs::read_to_string(data_dir.join(MCP_BIN_DIR).join(MCP_BIN_STAMP))?;
+        let stamp_after_third = fs::read_to_string(runtime_dir.join(MCP_BIN_STAMP))?;
         assert_ne!(stamp_after_third, stamp_after_first);
-        assert!(stamp_after_third.starts_with("0.1.41\n"));
+        assert!(stamp_after_third.starts_with("0.1.45\n"));
         Ok(())
     }
 }

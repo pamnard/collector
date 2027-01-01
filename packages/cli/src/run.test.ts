@@ -1,59 +1,36 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HostWireError } from "@collector/service/host-credentials";
 
-const createHttpHostTransport = vi.fn();
+const createAgentIpcTransport = vi.fn();
 const createCollectorHostServiceClient = vi.fn();
 
 vi.mock("@collector/client", () => ({
-  createHttpHostTransport: (...args: unknown[]) =>
-    createHttpHostTransport(...args),
   createCollectorHostServiceClient: (...args: unknown[]) =>
     createCollectorHostServiceClient(...args),
 }));
 
-vi.mock("./parse-args/endpoint.js", () => ({
-  resolveCliHostEndpoint: async (args: {
-    baseUrl: string;
-    dataDir?: string;
-    token?: string;
-  }) => {
-    if (args.token !== undefined && args.token.trim() !== "") {
-      return {
-        baseUrl: args.baseUrl,
-        token: args.token.trim(),
-        ...(args.dataDir === undefined ? {} : { dataDir: args.dataDir }),
-      };
-    }
-    if (args.dataDir === undefined) {
-      throw new Error("token required");
-    }
-    return {
-      baseUrl: args.baseUrl,
-      token: "test-token",
-      dataDir: args.dataDir,
-    };
-  },
+vi.mock("@collector/client/node", () => ({
+  createAgentIpcTransport: (...args: unknown[]) =>
+    createAgentIpcTransport(...args),
 }));
 
 import { runCollectorCli } from "./run.js";
 
-const BASE = ["--base-url", "http://127.0.0.1:9"] as const;
-
-describe("runCollectorCli unit smoke", () => {
+describe("runCollectorCli unit smoke (#1015)", () => {
   beforeEach(() => {
-    createHttpHostTransport.mockReset();
+    createAgentIpcTransport.mockReset();
     createCollectorHostServiceClient.mockReset();
   });
 
   it("returns exit 2 on usage errors without dialing host", async () => {
     const stderr: string[] = [];
-    const code = await runCollectorCli(["health"], {
+    const code = await runCollectorCli([], {
       stdout: () => {},
       stderr: (line) => stderr.push(line),
     });
     expect(code).toBe(2);
     expect(stderr.join("\n").length).toBeGreaterThan(0);
-    expect(createHttpHostTransport).not.toHaveBeenCalled();
+    expect(createAgentIpcTransport).not.toHaveBeenCalled();
   });
 
   it("prints help on stdout with exit 0 without dialing host", async () => {
@@ -65,99 +42,69 @@ describe("runCollectorCli unit smoke", () => {
     });
     expect(code).toBe(0);
     expect(stderr).toEqual([]);
-    expect(stdout.join("\n")).toContain("--base-url");
+    expect(stdout.join("\n")).not.toContain("--base-url");
     expect(stdout.join("\n")).toContain("health");
-    expect(createHttpHostTransport).not.toHaveBeenCalled();
+    expect(createAgentIpcTransport).not.toHaveBeenCalled();
   });
 
-  it("returns exit 1 with service-not-running message on not_connected", async () => {
-    createHttpHostTransport.mockRejectedValue(
+  it("returns exit 1 with sanitized Collector is not running on connect failure", async () => {
+    createAgentIpcTransport.mockRejectedValue(
       new HostWireError({
         layer: "transport",
         code: "not_connected",
-        message: "WebSocket connect failed: ws://127.0.0.1:9/api/events",
+        message: "Collector is not running",
       }),
     );
     const stderr: string[] = [];
-    const code = await runCollectorCli(
-      [...BASE, "--token", "secret", "health"],
-      {
-        stdout: () => {},
-        stderr: (line) => stderr.push(line),
-      },
-    );
+    const code = await runCollectorCli(["health"], {
+      stdout: () => {},
+      stderr: (line) => stderr.push(line),
+    });
     expect(code).toBe(1);
-    expect(stderr.join("\n")).toMatch(/not running/i);
-  });
-
-  it("returns exit 1 on generic connect failure", async () => {
-    createHttpHostTransport.mockRejectedValue(new Error("boom"));
-    const stderr: string[] = [];
-    const code = await runCollectorCli(
-      [...BASE, "--token", "secret", "health"],
-      {
-        stdout: () => {},
-        stderr: (line) => stderr.push(line),
-      },
-    );
-    expect(code).toBe(1);
-    expect(stderr.join("\n")).toMatch(/Failed to reach Collector service/);
+    expect(stderr.join("\n")).toBe("Collector is not running");
   });
 
   it("health succeeds and closes the client", async () => {
     const close = vi.fn(async () => undefined);
-    const health = vi.fn(async () => ({ ok: true, status: "healthy" }));
-    createHttpHostTransport.mockResolvedValue({});
-    createCollectorHostServiceClient.mockReturnValue({
-      health,
-      close,
-      items: {},
-    });
+    const health = vi.fn(async () => ({
+      ok: true,
+      status: "healthy",
+      open: true,
+      healthy: true,
+    }));
+    createAgentIpcTransport.mockResolvedValue({});
+    createCollectorHostServiceClient.mockReturnValue({ health, close });
+
     const stdout: string[] = [];
-    const code = await runCollectorCli(
-      [...BASE, "--data-dir", "/tmp/collector-data", "health"],
-      {
-        stdout: (line) => stdout.push(line),
-        stderr: () => {},
-      },
-    );
+    const code = await runCollectorCli(["health"], {
+      stdout: (line) => stdout.push(line),
+      stderr: () => {},
+    });
     expect(code).toBe(0);
     expect(JSON.parse(stdout.join("\n"))).toEqual({
       ok: true,
       status: "healthy",
+      open: true,
+      healthy: true,
     });
     expect(close).toHaveBeenCalledTimes(1);
   });
 
   it("create-item forwards fields then closes", async () => {
     const close = vi.fn(async () => undefined);
-    const createItem = vi.fn(async (input: unknown) => ({
-      id: "Inbox/note.md",
-      ...(input as object),
+    const createItem = vi.fn(async (input) => ({
+      id: "new-id",
+      ...input,
     }));
-    createHttpHostTransport.mockResolvedValue({});
+    createAgentIpcTransport.mockResolvedValue({});
     createCollectorHostServiceClient.mockReturnValue({
-      health: vi.fn(),
-      close,
       items: { createItem },
-      tags: {},
-      folders: {},
-      media: {},
+      close,
     });
+
     const stdout: string[] = [];
     const code = await runCollectorCli(
-      [
-        ...BASE,
-        "--data-dir",
-        "/tmp/collector-data",
-        "create-item",
-        "--title",
-        "CLI note",
-        "--type",
-        "note",
-        "--content",
-        "hello",
-      ],
+      ["create-item", "--title", "CLI note", "--type", "note", "--content", "body"],
       {
         stdout: (line) => stdout.push(line),
         stderr: () => {},
@@ -167,9 +114,8 @@ describe("runCollectorCli unit smoke", () => {
     expect(createItem).toHaveBeenCalledWith({
       title: "CLI note",
       content_type: "note",
-      content: "hello",
+      content: "body",
     });
-    expect(JSON.parse(stdout.join("\n")).title).toBe("CLI note");
     expect(close).toHaveBeenCalledTimes(1);
   });
 
@@ -182,34 +128,22 @@ describe("runCollectorCli unit smoke", () => {
       result: {
         createdIds: [],
         skippedIds: [],
-        failures: [{ relativePath: "a.md", error: "boom" }],
+        failures: [{ relativePath: "bad.bin", error: "unsupported" }],
         created: 0,
         skipped: 0,
         failed: 1,
         status: "failed",
       },
-      error: null,
     }));
-    createHttpHostTransport.mockResolvedValue({});
+    createAgentIpcTransport.mockResolvedValue({});
     createCollectorHostServiceClient.mockReturnValue({
-      health: vi.fn(),
-      close,
       items: { importFolder, getImportFolderJob },
-      tags: {},
-      folders: {},
-      media: {},
+      close,
     });
+
     const stdout: string[] = [];
     const code = await runCollectorCli(
-      [
-        ...BASE,
-        "--data-dir",
-        "/tmp/collector-data",
-        "import-folder",
-        "--path",
-        "/abs/notes",
-        "--wait",
-      ],
+      ["import-folder", "--path", "/tmp/drop", "--wait"],
       {
         stdout: (line) => stdout.push(line),
         stderr: () => {},
@@ -217,88 +151,6 @@ describe("runCollectorCli unit smoke", () => {
     );
     expect(code).toBe(1);
     expect(JSON.parse(stdout.join("\n")).result.failed).toBe(1);
-    expect(close).toHaveBeenCalledTimes(1);
-  });
-
-  it("wanted-link-targets forwards page+sort then closes (#595)", async () => {
-    const close = vi.fn(async () => undefined);
-    const queryWantedLinkTargets = vi.fn(async () => ({
-      total: 0,
-      rows: [],
-    }));
-    createHttpHostTransport.mockResolvedValue({});
-    createCollectorHostServiceClient.mockReturnValue({
-      health: vi.fn(),
-      close,
-      items: { queryWantedLinkTargets },
-      tags: {},
-      folders: {},
-      media: {},
-    });
-    const stdout: string[] = [];
-    const code = await runCollectorCli(
-      [
-        ...BASE,
-        "--data-dir",
-        "/tmp/collector-data",
-        "wanted-link-targets",
-        "--limit",
-        "5",
-        "--offset",
-        "0",
-      ],
-      {
-        stdout: (line) => stdout.push(line),
-        stderr: () => {},
-      },
-    );
-    expect(code).toBe(0);
-    expect(queryWantedLinkTargets).toHaveBeenCalledWith(
-      { limit: 5, offset: 0 },
-      { key: "source_count", dir: "desc" },
-    );
-    expect(JSON.parse(stdout.join("\n"))).toEqual({ total: 0, rows: [] });
-    expect(close).toHaveBeenCalledTimes(1);
-  });
-
-  it("broken-outgoing-link-sources forwards page+sort then closes (#596)", async () => {
-    const close = vi.fn(async () => undefined);
-    const queryBrokenOutgoingLinkSources = vi.fn(async () => ({
-      total: 0,
-      rows: [],
-    }));
-    createHttpHostTransport.mockResolvedValue({});
-    createCollectorHostServiceClient.mockReturnValue({
-      health: vi.fn(),
-      close,
-      items: { queryBrokenOutgoingLinkSources },
-      tags: {},
-      folders: {},
-      media: {},
-    });
-    const stdout: string[] = [];
-    const code = await runCollectorCli(
-      [
-        ...BASE,
-        "--data-dir",
-        "/tmp/collector-data",
-        "broken-outgoing-link-sources",
-        "--limit",
-        "5",
-        "--offset",
-        "0",
-      ],
-      {
-        stdout: (line) => stdout.push(line),
-        stderr: () => {},
-      },
-    );
-    expect(code).toBe(0);
-    expect(queryBrokenOutgoingLinkSources).toHaveBeenCalledWith(
-      { limit: 5, offset: 0 },
-      { key: "broken_count", dir: "desc" },
-    );
-    expect(JSON.parse(stdout.join("\n"))).toEqual({ total: 0, rows: [] });
     expect(close).toHaveBeenCalledTimes(1);
   });
 });

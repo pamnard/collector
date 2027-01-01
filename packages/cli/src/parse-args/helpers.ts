@@ -1,12 +1,6 @@
 import type { ContentType } from "@collector/shared";
 import { CONTENT_TYPES } from "@collector/shared";
-import { CliUsageError, type CliCommand, type ParsedCliArgs } from "./types.js";
-
-export const ENDPOINT_FLAGS = new Set([
-  "--base-url",
-  "--data-dir",
-  "--token",
-]);
+import { CliUsageError } from "./types.js";
 
 /** Flags that take no value (must not consume the next argv slot). */
 export const BOOLEAN_FLAGS = new Set(["--wait", "--help", "-h"]);
@@ -53,7 +47,7 @@ export function stripKnownOpts(argv: string[], flags: Set<string>): string[] {
     if (BOOLEAN_FLAGS.has(arg)) {
       continue;
     }
-    if (flags.has(arg) || ENDPOINT_FLAGS.has(arg)) {
+    if (flags.has(arg)) {
       i += 1;
       continue;
     }
@@ -81,20 +75,6 @@ export function parseTagNames(raw: string): string[] {
     .split(",")
     .map((part) => part.trim())
     .filter((part) => part.length > 0);
-}
-
-export function withEndpoint(
-  command: CliCommand,
-  baseUrl: string | undefined,
-  dataDir: string | undefined,
-  token: string | undefined,
-): ParsedCliArgs {
-  return {
-    command,
-    ...(baseUrl === undefined ? {} : { baseUrl }),
-    ...(dataDir === undefined ? {} : { dataDir }),
-    ...(token === undefined ? {} : { token }),
-  };
 }
 
 export function unionFlagSets(...sets: Set<string>[]): Set<string> {
