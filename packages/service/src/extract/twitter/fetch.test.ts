@@ -40,9 +40,11 @@ describe("fetchTwitterContent (#954)", () => {
     const result = await fetchTwitterContent(
       "https://x.com/jack/status/20",
       {
-        fetchImpl: async (input) => {
+        fetchImpl: async (input, init) => {
           const url = String(input);
           if (url.startsWith("https://cdn.syndication.twimg.com/tweet-result")) {
+            const headers = new Headers(init?.headers);
+            expect(headers.get("origin")).toBe("https://platform.twitter.com");
             return textResponse(body, {
               contentType: "application/json",
             });
@@ -107,7 +109,46 @@ describe("fetchTwitterContent (#954)", () => {
     expect(result.value.media[0]?.url).toContain("fixture-article.jpg");
   });
 
-  it("follows status article share via fxtwitter first", async () => {
+  it("follows status article share via guest GraphQL ArticleByTweetId first", async () => {
+    const share = readFixture("status-article-share.json");
+    const gql = readFixture("graphql-article-by-tweet-id.json");
+    const result = await fetchTwitterContent(
+      "https://x.com/DeepSeekHarness/status/2116857257245987236",
+      {
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.startsWith("https://cdn.syndication.twimg.com/tweet-result")) {
+            expect(url).toContain("2116857257245987236");
+            return textResponse(share, { contentType: "application/json" });
+          }
+          if (url.includes("/1.1/guest/activate.json")) {
+            return textResponse(JSON.stringify({ guest_token: "gt-123" }), {
+              contentType: "application/json",
+            });
+          }
+          if (url.includes("/ArticleByTweetId")) {
+            expect(url).toContain("2116857257245987236");
+            return textResponse(gql, { contentType: "application/json" });
+          }
+          throw new Error(`unexpected URL: ${url}`);
+        },
+      },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.value.kind).toBe("article");
+    expect(result.value.contentId).toBe("2116829218935857152");
+    expect(result.value.title).toContain("Super-agent Design");
+    expect(result.value.text).toContain("Full article body paragraph one");
+    expect(result.value.authorUsername).toBe("DeepSeekHarness");
+    expect(result.value.media.some((m) => m.url.includes("HWB910MbcAAF68B"))).toBe(
+      true,
+    );
+  });
+
+  it("follows status article share via fxtwitter when guest GraphQL is unavailable", async () => {
     const share = readFixture("status-article-share.json");
     const fx = readFixture("fx-status-article.json");
     const result = await fetchTwitterContent(
@@ -118,6 +159,9 @@ describe("fetchTwitterContent (#954)", () => {
           if (url.startsWith("https://cdn.syndication.twimg.com/tweet-result")) {
             expect(url).toContain("2116857257245987236");
             return textResponse(share, { contentType: "application/json" });
+          }
+          if (url.includes("/1.1/guest/activate.json")) {
+            return textResponse("{}", { status: 403, contentType: "application/json" });
           }
           if (url.includes("api.fxtwitter.com")) {
             expect(url).toContain("2116857257245987236");
@@ -142,7 +186,7 @@ describe("fetchTwitterContent (#954)", () => {
     );
   });
 
-  it("falls back to article HTML when fxtwitter has no article body", async () => {
+  it("falls back to article HTML when guest GraphQL and fxtwitter have no article body", async () => {
     const share = readFixture("status-article-share.json");
     const html = readFixture("article-page.html");
     const result = await fetchTwitterContent(
@@ -152,6 +196,9 @@ describe("fetchTwitterContent (#954)", () => {
           const url = String(input);
           if (url.startsWith("https://cdn.syndication.twimg.com/tweet-result")) {
             return textResponse(share, { contentType: "application/json" });
+          }
+          if (url.includes("/1.1/guest/activate.json")) {
+            return textResponse("{}", { status: 403, contentType: "application/json" });
           }
           if (url.includes("api.fxtwitter.com")) {
             return textResponse(
@@ -234,7 +281,16 @@ describe("fetchTwitterContent (#954)", () => {
     const result = await fetchTwitterContent(
       "https://x.com/ashpreetbedi/article/2084301728363462919",
       {
-        fetchImpl: async () => textResponse(html),
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (
+            url.includes("/1.1/guest/activate.json") ||
+            url.includes("api.fxtwitter.com")
+          ) {
+            return textResponse("{}", { status: 404, contentType: "application/json" });
+          }
+          return textResponse(html);
+        },
       },
     );
     expect(result.ok).toBe(true);
@@ -291,5 +347,131 @@ describe("fetchTwitterContent (#954)", () => {
       return;
     }
     expect(result.code).toBe("invalid_url");
+  });
+
+  it("extracts https://x.com/{user}/article/{statusId} via ArticleByTweetId when HTML is SPA shell", async () => {
+    const gql = readFixture("graphql-article-by-tweet-id.json");
+    const result = await fetchTwitterContent(
+      "https://x.com/DeepSeekHarness/article/2116857257245987236",
+      {
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.includes("/1.1/guest/activate.json")) {
+            return textResponse(JSON.stringify({ guest_token: "gt-1" }), {
+              contentType: "application/json",
+            });
+          }
+          if (url.includes("/ArticleByTweetId")) {
+            return textResponse(gql, { contentType: "application/json" });
+          }
+          throw new Error(`unexpected URL: ${url}`);
+        },
+      },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.value.kind).toBe("article");
+    expect(result.value.authorUsername).toBe("DeepSeekHarness");
+    expect(result.value.text).toContain("Full article body paragraph one");
+  });
+
+  it("resolves /i/article/{articleEntityId} via cookie fallback when guest entity lookup 404s", async () => {
+    const mapping = readFixture("graphql-article-entity-map.json");
+    const gql = readFixture("graphql-article-by-tweet-id.json");
+    const result = await fetchTwitterContent(
+      "https://x.com/i/article/2116829218935857152",
+      {
+        loadCookieSessionImpl: async () => ({
+          ok: true,
+          session: { cookieHeader: "auth_token=a; ct0=b", ct0: "b" },
+        }),
+        fetchImpl: async (input, init) => {
+          const url = String(input);
+          if (url.includes("/1.1/guest/activate.json")) {
+            return textResponse(JSON.stringify({ guest_token: "gt-1" }), {
+              contentType: "application/json",
+            });
+          }
+          if (url.includes("/ArticleByTweetId")) {
+            if (url.includes("2116829218935857152")) {
+              return textResponse(
+                JSON.stringify({ data: { tweet_result_by_rest_id: {} } }),
+                { contentType: "application/json" },
+              );
+            }
+            if (url.includes("2116857257245987236")) {
+              return textResponse(gql, { contentType: "application/json" });
+            }
+          }
+          if (url.includes("api.fxtwitter.com")) {
+            return textResponse("{}", { status: 404, contentType: "application/json" });
+          }
+          if (url.includes("/ArticleByEntityIdQuery")) {
+            if ((init?.method ?? "GET") === "POST") {
+              return textResponse("", { status: 404 });
+            }
+            const headers = new Headers(init?.headers);
+            expect(headers.get("x-csrf-token")).toBe("b");
+            return textResponse(mapping, { contentType: "application/json" });
+          }
+          throw new Error(`unexpected URL: ${url}`);
+        },
+      },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.value.kind).toBe("article");
+    expect(result.value.contentId).toBe("2116829218935857152");
+    expect(result.value.authorUsername).toBe("DeepSeekHarness");
+    expect(result.value.text).toContain("Full article body paragraph one");
+  });
+
+  it("fails loudly with login_wall when /i/article/{id} cannot resolve and HTML is empty X shell", async () => {
+    const result = await fetchTwitterContent(
+      "https://x.com/i/article/2116829218935857152",
+      {
+        loadCookieSessionImpl: async () => ({
+          ok: false,
+          code: "cookies_unavailable",
+          message: "no cookies",
+        }),
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.includes("/1.1/guest/activate.json")) {
+            return textResponse(JSON.stringify({ guest_token: "gt-1" }), {
+              contentType: "application/json",
+            });
+          }
+          if (url.includes("/ArticleByTweetId")) {
+            return textResponse(
+              JSON.stringify({ data: { tweet_result_by_rest_id: {} } }),
+              { contentType: "application/json" },
+            );
+          }
+          if (url.includes("api.fxtwitter.com")) {
+            return textResponse("{}", { status: 404, contentType: "application/json" });
+          }
+          if (url.includes("/ArticleByEntityIdQuery")) {
+            return textResponse("", { status: 404 });
+          }
+          if (url.includes("/i/article/2116829218935857152")) {
+            return textResponse("<!doctype html><html><head><title>X</title></head><body></body></html>", {
+              status: 200,
+              url: "https://x.com/i/jf/onboarding/web?mode=login",
+            });
+          }
+          throw new Error(`unexpected URL: ${url}`);
+        },
+      },
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) {
+      return;
+    }
+    expect(result.code).toBe("login_wall");
   });
 });

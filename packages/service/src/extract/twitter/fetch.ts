@@ -5,14 +5,24 @@
 
 import { parseJsonObject } from "../json-unknown.js";
 import {
+  createGuestTokenProvider,
+  fetchArticleByTweetIdGraphql,
+  resolveArticleEntityToTweet,
+  type GuestTokenProvider,
+} from "./guest-graphql.js";
+import {
   classifyHttpStatus,
   createTwitterHttpClient,
   jsonGetHeaders,
+  looksLikeLoginRedirectUrl,
   looksLikeLoginWall,
+  syndicationGetHeaders,
   type TwitterHttpClient,
 } from "./http.js";
+import { loadTwitterCookieSession } from "./load-cookie-session.js";
 import {
   parseArticleFromFxTwitterJson,
+  parseArticleFromGraphqlTweetResult,
   parseArticleFromHtml,
 } from "./parse-article.js";
 import {
@@ -182,7 +192,7 @@ async function extractStatusFromSyndication(
 ): Promise<LayerResult> {
   const response = await client.getText(
     syndicationTweetResultUrl(statusId),
-    jsonGetHeaders(),
+    syndicationGetHeaders(),
   );
   const statusKind = classifyHttpStatus(response.status);
   if (statusKind === "rate_limited") {
@@ -247,6 +257,94 @@ async function extractStatusFromSyndication(
   }
 
   return { kind: "empty", hint: "not_found" };
+}
+
+async function extractArticleFromGraphqlByTweetId(
+  client: TwitterHttpClient,
+  getGuestToken: GuestTokenProvider,
+  statusId: string,
+  articleId: string,
+  username: string | null,
+  sourceUrl: string,
+): Promise<LayerResult> {
+  const gql = await fetchArticleByTweetIdGraphql(client, getGuestToken, statusId);
+  if (!gql.ok) {
+    if (gql.kind === "rate_limited") {
+      return {
+        kind: "fail",
+        code: "rate_limited",
+        message: "X guest GraphQL rate limited ArticleByTweetId",
+      };
+    }
+    return {
+      kind: "empty",
+      hint: gql.kind === "not_found" ? "not_found" : undefined,
+    };
+  }
+
+  const parsed = parseArticleFromGraphqlTweetResult(
+    gql.json,
+    articleId,
+    username,
+    sourceUrl,
+  );
+  if (parsed.kind === "success") {
+    return { kind: "success", value: parsed.value };
+  }
+  if (parsed.kind === "unavailable") {
+    return { kind: "empty", hint: parsed.reason };
+  }
+  return { kind: "empty", hint: "not_found" };
+}
+
+/**
+ * Fetch full article body for a known wrapping `statusId`:
+ * 1. Guest GraphQL `ArticleByTweetId` (first-party X endpoint)
+ * 2. FixupX / fxtwitter JSON fallback
+ */
+async function extractArticleByStatusId(
+  client: TwitterHttpClient,
+  getGuestToken: GuestTokenProvider,
+  input: {
+    statusId: string;
+    articleId: string;
+    username: string | null;
+    sourceUrl: string;
+  },
+): Promise<LayerResult> {
+  const gqlResult = await extractArticleFromGraphqlByTweetId(
+    client,
+    getGuestToken,
+    input.statusId,
+    input.articleId,
+    input.username,
+    input.sourceUrl,
+  );
+  if (gqlResult.kind === "success") {
+    return gqlResult;
+  }
+  if (gqlResult.kind === "fail" && gqlResult.code === "rate_limited") {
+    return gqlResult;
+  }
+
+  const fxResult = await extractArticleFromFxTwitter(
+    client,
+    input.statusId,
+    input.username,
+    input.articleId,
+    input.sourceUrl,
+  );
+  if (fxResult.kind === "success") {
+    return fxResult;
+  }
+  if (fxResult.kind === "fail" && fxResult.code === "rate_limited") {
+    return fxResult;
+  }
+
+  if (gqlResult.kind === "empty" && gqlResult.hint) {
+    return gqlResult;
+  }
+  return fxResult;
 }
 
 /**
@@ -417,7 +515,10 @@ async function extractArticleFromPage(
   if (parsed) {
     return { kind: "success", value: parsed };
   }
-  if (looksLikeLoginWall(response.text)) {
+  if (
+    looksLikeLoginRedirectUrl(response.finalUrl) ||
+    looksLikeLoginWall(response.text)
+  ) {
     return { kind: "empty", hint: "login_wall" };
   }
   return { kind: "empty", hint: "not_found" };
@@ -482,6 +583,11 @@ export async function fetchTwitterContent(
   }
 
   const client = createTwitterHttpClient({ fetchImpl });
+  const getGuestToken = createGuestTokenProvider(client);
+  const loadCookieSession = options.fetchImpl
+    ? options.loadCookieSessionImpl
+    : (options.loadCookieSessionImpl ??
+      (() => loadTwitterCookieSession({ cookiesBrowser: options.cookiesBrowser })));
 
   let resolved:
     | {
@@ -545,9 +651,82 @@ export async function fetchTwitterContent(
     const articleId = resolved.articleId;
     const username = resolved.username;
     const sourceUrl = resolved.sourceUrl;
-    layers.push(() =>
-      extractArticleFromPage(client, articleId, username, sourceUrl),
-    );
+    layers.push(async () => {
+      if (/^\d+$/.test(articleId)) {
+        const directByTweetId = await extractArticleByStatusId(
+          client,
+          getGuestToken,
+          {
+            statusId: articleId,
+            articleId,
+            username,
+            sourceUrl,
+          },
+        );
+        if (directByTweetId.kind === "success") {
+          return directByTweetId;
+        }
+        if (
+          directByTweetId.kind === "fail" &&
+          directByTweetId.code === "rate_limited"
+        ) {
+          return directByTweetId;
+        }
+
+        const mapped = await resolveArticleEntityToTweet(
+          client,
+          getGuestToken,
+          articleId,
+          loadCookieSession,
+        );
+        if (mapped.ok) {
+          const mappedResult = await extractArticleByStatusId(
+            client,
+            getGuestToken,
+            {
+              statusId: mapped.value.statusId,
+              articleId,
+              username: mapped.value.username ?? username,
+              sourceUrl,
+            },
+          );
+          if (mappedResult.kind === "success") {
+            return mappedResult;
+          }
+          if (
+            mappedResult.kind === "fail" &&
+            mappedResult.code === "rate_limited"
+          ) {
+            return mappedResult;
+          }
+        } else if (mapped.code === "rate_limited") {
+          return {
+            kind: "fail",
+            code: mapped.code,
+            message: mapped.message,
+          };
+        }
+
+        const htmlFallback = await extractArticleFromPage(
+          client,
+          articleId,
+          username,
+          sourceUrl,
+        );
+        if (htmlFallback.kind === "success" || htmlFallback.kind === "fail") {
+          return htmlFallback;
+        }
+        if (!mapped.ok) {
+          return {
+            kind: "empty",
+            hint: mapped.code,
+          };
+        }
+        return htmlFallback;
+      }
+
+      return extractArticleFromPage(client, articleId, username, sourceUrl);
+    });
   }
 
   const failures: Array<{ code: TwitterFetchErrorCode; message: string }> =
@@ -576,16 +755,18 @@ export async function fetchTwitterContent(
   for (const run of layers) {
     const result = await run();
     if (result.kind === "follow_article") {
-      // Fixup first: x.com article HTML is often an anti-bot/og teaser for plain HTTP.
-      const fxResult = await extractArticleFromFxTwitter(
-        client,
-        result.statusId,
-        result.username,
-        result.articleId,
-        result.sourceUrl,
-      );
-      if (fxResult.kind === "success") {
-        return { ok: true, value: fxResult.value };
+      // First-party guest GraphQL + FixupX first; x.com HTML is fallback only.
+      const bodyResult = await extractArticleByStatusId(client, getGuestToken, {
+        statusId: result.statusId,
+        articleId: result.articleId,
+        username: result.username,
+        sourceUrl: result.sourceUrl,
+      });
+      if (bodyResult.kind === "success") {
+        return { ok: true, value: bodyResult.value };
+      }
+      if (bodyResult.kind === "fail" && bodyResult.code === "rate_limited") {
+        return { ok: false, code: bodyResult.code, message: bodyResult.message };
       }
       const articleResult = await extractArticleFromPage(
         client,
@@ -597,9 +778,9 @@ export async function fetchTwitterContent(
       if (pageEarly) {
         return pageEarly;
       }
-      const fxEarly = applyLayerResult(fxResult);
-      if (fxEarly) {
-        return fxEarly;
+      const bodyEarly = applyLayerResult(bodyResult);
+      if (bodyEarly) {
+        return bodyEarly;
       }
       continue;
     }

@@ -39,9 +39,22 @@ export type TwitterFetchResult =
 
 export type TwitterHttpFetch = typeof fetch;
 
+export type TwitterCookieSession = {
+  cookieHeader: string;
+  ct0: string;
+};
+
+export type LoadTwitterCookieSessionResult =
+  | { ok: true; session: TwitterCookieSession }
+  | { ok: false; code: "cookies_unavailable"; message: string };
+
 export type FetchTwitterContentOptions = {
   /** Injected HTTP — unit tests supply fixture-backed responses. */
   fetchImpl?: TwitterHttpFetch;
+  /** Override `--cookies-from-browser` when resolving `/i/article/{id}`. */
+  cookiesBrowser?: string | null;
+  /** Offline tests: override local browser cookie session loader. */
+  loadCookieSessionImpl?: () => Promise<LoadTwitterCookieSessionResult>;
 };
 
 export type TwitterMediaIntent = {

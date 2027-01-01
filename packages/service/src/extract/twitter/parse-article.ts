@@ -65,7 +65,11 @@ function extractTitleTag(html: string): string | null {
   if (!match?.[1]) {
     return null;
   }
-  return decodeHtmlEntities(match[1].trim());
+  const title = decodeHtmlEntities(match[1].trim());
+  if (title === "X" || title === "X / ?") {
+    return null;
+  }
+  return title;
 }
 
 function extractCollectorArticleBlock(html: string): {
@@ -480,7 +484,7 @@ export function buildArticleMarkdownFromPayload(html: string): string | null {
   );
 }
 
-function mediaFromFxMediaInfo(
+function mediaFromArticleMediaInfo(
   info: Record<string, unknown> | null,
 ): TwitterFetchedMedia | null {
   if (!info) {
@@ -494,7 +498,7 @@ function mediaFromFxMediaInfo(
     }
     return null;
   }
-  if (typename === "ApiVideo") {
+  if (typename === "ApiVideo" || typename === "ApiGif") {
     const bestUrl = pickHighestBitrateMp4Url(info.variants);
     if (bestUrl !== null && isTwitterMediaCdnUrl(bestUrl)) {
       return { kind: "video", url: bestUrl };
@@ -507,18 +511,20 @@ function mediaFromFxMediaInfo(
   return null;
 }
 
-function draftStateFromFxArticle(article: Record<string, unknown>): {
+function draftStateFromArticleObject(article: Record<string, unknown>): {
   title: string | null;
   blocks: ArticleBlock[];
   entities: Map<string, ArticleEntity>;
   mediaById: Map<string, TwitterFetchedMedia>;
+  plainText: string | null;
+  coverMedia: TwitterFetchedMedia | null;
 } | null {
-  const content = asRecord(article.content);
-  if (!content) {
-    return null;
-  }
-  const rawBlocks = content.blocks;
-  if (!Array.isArray(rawBlocks) || rawBlocks.length === 0) {
+  const content =
+    asRecord(article.content_state) ?? asRecord(article.content);
+  const rawBlocks = content?.blocks;
+  const hasBlocks = Array.isArray(rawBlocks) && rawBlocks.length > 0;
+  const plainText = asString(article.plain_text);
+  if (!hasBlocks && plainText === null) {
     return null;
   }
 
@@ -534,15 +540,21 @@ function draftStateFromFxArticle(article: Record<string, unknown>): {
       if (mediaId === null) {
         continue;
       }
-      const media = mediaFromFxMediaInfo(asRecord(rec.media_info));
+      const media = mediaFromArticleMediaInfo(asRecord(rec.media_info));
       if (media) {
         mediaById.set(mediaId, media);
       }
     }
   }
 
+  const coverResult = asRecord(asRecord(article.cover_media_results)?.result);
+  const coverMedia = mediaFromArticleMediaInfo(
+    asRecord(coverResult?.media_info) ??
+      asRecord(asRecord(article.cover_media)?.media_info),
+  );
+
   const entities = new Map<string, ArticleEntity>();
-  const entityMap = content.entityMap;
+  const entityMap = content?.entity_map ?? content?.entityMap;
   if (Array.isArray(entityMap)) {
     for (const entry of entityMap) {
       const rec = asRecord(entry);
@@ -570,12 +582,13 @@ function draftStateFromFxArticle(article: Record<string, unknown>): {
           entities.set(key, { type: "MARKDOWN", markdown });
         }
       } else if (type === "MEDIA") {
-        const items = data.mediaItems;
+        const items = data.media_items ?? data.mediaItems;
         const mediaIds: string[] = [];
         if (Array.isArray(items)) {
           for (const item of items) {
             const itemRec = asRecord(item);
-            const mediaId = asString(itemRec?.mediaId);
+            const mediaId =
+              asString(itemRec?.media_id) ?? asString(itemRec?.mediaId);
             if (mediaId) {
               mediaIds.push(mediaId);
             }
@@ -589,36 +602,38 @@ function draftStateFromFxArticle(article: Record<string, unknown>): {
   }
 
   const blocks: ArticleBlock[] = [];
-  for (const entry of rawBlocks) {
-    const rec = asRecord(entry);
-    if (!rec) {
-      continue;
-    }
-    const text = typeof rec.text === "string" ? rec.text : "";
-    const type = asString(rec.type) ?? "unstyled";
-    const entityRanges: ArticleEntityRange[] = [];
-    const ranges = rec.entityRanges;
-    if (Array.isArray(ranges)) {
-      for (const range of ranges) {
-        const rangeRec = asRecord(range);
-        if (!rangeRec) {
-          continue;
-        }
-        const key =
-          typeof rangeRec.key === "number"
-            ? String(rangeRec.key)
-            : asString(rangeRec.key);
-        const offset =
-          typeof rangeRec.offset === "number" ? rangeRec.offset : null;
-        const length =
-          typeof rangeRec.length === "number" ? rangeRec.length : null;
-        if (key === null || offset === null || length === null) {
-          continue;
-        }
-        entityRanges.push({ key, offset, length });
+  if (Array.isArray(rawBlocks)) {
+    for (const entry of rawBlocks) {
+      const rec = asRecord(entry);
+      if (!rec) {
+        continue;
       }
+      const text = typeof rec.text === "string" ? rec.text : "";
+      const type = asString(rec.type) ?? "unstyled";
+      const entityRanges: ArticleEntityRange[] = [];
+      const ranges = rec.entity_ranges ?? rec.entityRanges;
+      if (Array.isArray(ranges)) {
+        for (const range of ranges) {
+          const rangeRec = asRecord(range);
+          if (!rangeRec) {
+            continue;
+          }
+          const key =
+            typeof rangeRec.key === "number"
+              ? String(rangeRec.key)
+              : asString(rangeRec.key);
+          const offset =
+            typeof rangeRec.offset === "number" ? rangeRec.offset : null;
+          const length =
+            typeof rangeRec.length === "number" ? rangeRec.length : null;
+          if (key === null || offset === null || length === null) {
+            continue;
+          }
+          entityRanges.push({ key, offset, length });
+        }
+      }
+      blocks.push({ text, type, entityRanges });
     }
-    blocks.push({ text, type, entityRanges });
   }
 
   return {
@@ -626,12 +641,74 @@ function draftStateFromFxArticle(article: Record<string, unknown>): {
     blocks,
     entities,
     mediaById,
+    plainText,
+    coverMedia,
+  };
+}
+
+function decodeArticleEntityIdFromRelayNode(
+  articleResults: Record<string, unknown> | null,
+  article: Record<string, unknown>,
+): string | null {
+  const direct = asString(article.rest_id) ?? asString(article.id);
+  if (direct && /^\d+$/.test(direct)) {
+    return direct;
+  }
+  const relayId = asString(articleResults?.id) ?? asString(article.id);
+  if (!relayId) {
+    return null;
+  }
+  try {
+    const decoded = Buffer.from(relayId, "base64").toString("utf8");
+    const match = /^ArticleEntityResults:(\d+)$/.exec(decoded);
+    return match?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function buildSuccessFromArticleObject(
+  article: Record<string, unknown>,
+  articleId: string,
+  author: string | null,
+  sourceUrl: string,
+): TwitterFetchSuccess | null {
+  const draft = draftStateFromArticleObject(article);
+  if (!draft) {
+    return null;
+  }
+  const text =
+    buildArticleMarkdownFromDraft(
+      draft.blocks,
+      draft.entities,
+      draft.mediaById,
+    ) ?? draft.plainText?.trim() ?? null;
+  if (text === null || text.trim().length === 0) {
+    return null;
+  }
+
+  const allMedia = [...draft.mediaById.values()];
+  if (draft.coverMedia) {
+    allMedia.unshift(draft.coverMedia);
+  }
+  const media = mergeFetchedMedia(
+    allMedia,
+    collectTwitterCdnMediaFromMarkdown(text),
+  );
+
+  return {
+    kind: "article",
+    sourceUrl,
+    contentId: articleId,
+    authorUsername: author,
+    title: draft.title,
+    text,
+    media,
   };
 }
 
 /**
  * Parse FixupX / fxtwitter status JSON that embeds a full X Article DraftJS tree.
- * shortcut: third-party fixup API until guest GraphQL withArticlePlainText is stable.
  */
 export function parseArticleFromFxTwitterJson(
   json: unknown,
@@ -648,36 +725,87 @@ export function parseArticleFromFxTwitterJson(
   if (!article) {
     return null;
   }
-  const draft = draftStateFromFxArticle(article);
-  if (!draft) {
-    return null;
-  }
-  const text = buildArticleMarkdownFromDraft(
-    draft.blocks,
-    draft.entities,
-    draft.mediaById,
-  );
-  if (text === null || text.trim().length === 0) {
-    return null;
-  }
-
-  const media = mergeFetchedMedia(
-    [...draft.mediaById.values()],
-    collectTwitterCdnMediaFromMarkdown(text),
-  );
-
   const author =
     asString(asRecord(tweet.author)?.screen_name) ?? username;
+  return buildSuccessFromArticleObject(article, articleId, author, sourceUrl);
+}
 
-  return {
-    kind: "article",
+export type ParseGraphqlArticleResult =
+  | { kind: "success"; value: TwitterFetchSuccess }
+  | { kind: "empty" }
+  | { kind: "unavailable"; reason: "login_wall" | "private_or_unavailable" };
+
+/**
+ * Parse X GraphQL `ArticleByTweetId` (`tweet_result_by_rest_id`) JSON into
+ * full article markdown + media (#1014).
+ */
+export function parseArticleFromGraphqlTweetResult(
+  json: unknown,
+  fallbackArticleId: string,
+  fallbackUsername: string | null,
+  sourceUrl: string,
+): ParseGraphqlArticleResult {
+  const root = asRecord(json);
+  const data = asRecord(root?.data) ?? root;
+  const container = asRecord(data?.tweet_result_by_rest_id);
+  let result = asRecord(container?.result);
+  if (!result) {
+    return { kind: "empty" };
+  }
+
+  for (let i = 0; i < 4; i += 1) {
+    const typename = asString(result.__typename);
+    if (
+      typename === "TweetWithVisibilityResults" ||
+      typename === "TweetPreviewDisplay"
+    ) {
+      const inner = asRecord(result.tweet);
+      if (!inner) {
+        break;
+      }
+      result = inner;
+      continue;
+    }
+    break;
+  }
+
+  const typename = asString(result.__typename);
+  if (typename === "TweetUnavailable") {
+    const reason = asString(result.unavailable_reason) ?? "";
+    if (/Nsfw/i.test(reason)) {
+      return { kind: "unavailable", reason: "login_wall" };
+    }
+    return { kind: "unavailable", reason: "private_or_unavailable" };
+  }
+  if (typename === "TweetTombstone") {
+    return { kind: "unavailable", reason: "private_or_unavailable" };
+  }
+
+  const articleResults = asRecord(asRecord(result.article)?.article_results);
+  const article = asRecord(articleResults?.result);
+  if (!article) {
+    return { kind: "empty" };
+  }
+
+  const userResult = asRecord(
+    asRecord(asRecord(result.core)?.user_results)?.result,
+  );
+  const author =
+    asString(asRecord(userResult?.core)?.screen_name) ??
+    asString(asRecord(userResult?.legacy)?.screen_name) ??
+    fallbackUsername;
+
+  const articleId =
+    decodeArticleEntityIdFromRelayNode(articleResults, article) ??
+    fallbackArticleId;
+
+  const parsed = buildSuccessFromArticleObject(
+    article,
+    articleId,
+    author,
     sourceUrl,
-    contentId: articleId,
-    authorUsername: author,
-    title: draft.title,
-    text,
-    media,
-  };
+  );
+  return parsed ? { kind: "success", value: parsed } : { kind: "empty" };
 }
 
 function escapeRegExp(value: string): string {

@@ -42,12 +42,16 @@ export function mergeTwitterIntoNote(
   fetch: TwitterFetchSuccess,
   options?: { bodyUrlKeys?: string[] },
 ): TwitterMergeResult {
+  const sourceKey = parseTwitterShortcode(fetch.sourceUrl);
   const bodyKeys =
     options?.bodyUrlKeys ??
     [
-      fetch.kind === "article"
-        ? `article:${fetch.contentId}`
-        : fetch.contentId,
+      ...new Set([
+        fetch.kind === "article"
+          ? `article:${fetch.contentId}`
+          : fetch.contentId,
+        ...(sourceKey ? [sourceKey] : []),
+      ]),
     ];
   return {
     title: deriveTwitterTitle(fetch),

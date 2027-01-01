@@ -44,6 +44,13 @@ describe("parseTwitterTarget (#954)", () => {
       articleId: "xyz-99",
       username: "writer",
     });
+    expect(
+      parseTwitterTarget("https://x.com/i/article/2116829218935857152"),
+    ).toEqual({
+      kind: "article",
+      articleId: "2116829218935857152",
+      username: null,
+    });
   });
 
   it("parses t.co short links", () => {

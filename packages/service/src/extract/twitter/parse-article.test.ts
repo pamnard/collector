@@ -1,9 +1,15 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   buildArticleMarkdownFromPayload,
   extractArticleEmbeddedMedia,
+  parseArticleFromGraphqlTweetResult,
   parseArticleFromHtml,
 } from "./parse-article.js";
+
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 
 const FIXTURE_MEDIA_ENTITIES = [
   'media_entities:$R[100]=[$R[101]={media_id:"111",media_info:$R[102]={__typename:"ApiImage",alt_text:null,original_img_url:"https://pbs.twimg.com/media/IMG-A.jpg",original_img_width:1,original_img_height:1}},$R[103]={media_id:"222",media_info:$R[104]={__typename:"ApiVideo",preview_image:$R[105]={alt_text:null,original_img_url:"https://pbs.twimg.com/amplify_video_thumb/222/img/x.jpg"},variants:$R[106]=[$R[107]={bit_rate:832000,content_type:"video/mp4",url:"https://video.twimg.com/amplify_video/222/vid/avc1/500x360/a.mp4"},$R[108]={bit_rate:2176000,content_type:"video/mp4",url:"https://video.twimg.com/amplify_video/222/vid/avc1/1000x720/b.mp4"}]}}]',
@@ -110,5 +116,54 @@ describe("parseArticleFromHtml (#954)", () => {
     expect(parsed!.media.every((m) => !m.url.includes("MUST-NOT-USE-OG"))).toBe(
       true,
     );
+  });
+
+  it("ignores bare X SPA shell <title>X</title>", () => {
+    const html = "<!doctype html><html><head><title>X</title></head><body></body></html>";
+    expect(parseArticleFromHtml(html, "2116829218935857152", null)).toBeNull();
+  });
+});
+
+describe("parseArticleFromGraphqlTweetResult (#1014)", () => {
+  it("parses ArticleByTweetId GraphQL fixture into markdown, cover, media, and author", () => {
+    const json = JSON.parse(
+      readFileSync(join(FIXTURES, "graphql-article-by-tweet-id.json"), "utf8"),
+    );
+    const parsed = parseArticleFromGraphqlTweetResult(
+      json,
+      "2116857257245987236",
+      null,
+      "https://x.com/i/article/2116829218935857152",
+    );
+    expect(parsed.kind).toBe("success");
+    if (parsed.kind !== "success") {
+      return;
+    }
+    expect(parsed.value.contentId).toBe("2116829218935857152");
+    expect(parsed.value.authorUsername).toBe("DeepSeekHarness");
+    expect(parsed.value.title).toContain("Exploring Super-agent Design");
+    expect(parsed.value.text).toContain(
+      "[docs](https://example.com/docs)",
+    );
+    expect(parsed.value.text).toContain(
+      "![](https://pbs.twimg.com/media/HWB910MbcAAF68B.jpg)",
+    );
+    expect(parsed.value.media.map((m) => m.url)).toEqual([
+      "https://pbs.twimg.com/media/HWCG3p_a4AAGJPI.jpg",
+      "https://pbs.twimg.com/media/HWB910MbcAAF68B.jpg",
+    ]);
+  });
+
+  it("classifies TweetTombstone as private_or_unavailable", () => {
+    const parsed = parseArticleFromGraphqlTweetResult(
+      { data: { tweet_result_by_rest_id: { result: { __typename: "TweetTombstone" } } } },
+      "123",
+      null,
+      "https://x.com/i/article/123",
+    );
+    expect(parsed).toEqual({
+      kind: "unavailable",
+      reason: "private_or_unavailable",
+    });
   });
 });
