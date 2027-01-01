@@ -85,17 +85,18 @@ export function parseTwitterTarget(url: string): ParsedTwitterTarget | null {
     return { kind: "status", statusId, username };
   }
 
-  // /{user}/article/{id}
+  // /{user}/article/{id} or /i/article/{id}
   const articleIdx = segments.findIndex((s) => s.toLowerCase() === "article");
   if (articleIdx >= 1 && segments[articleIdx + 1] !== undefined) {
     const articleId = segments[articleIdx + 1]!;
     if (!ARTICLE_ID_RE.test(articleId)) {
       return null;
     }
+    const rawUser = segments[articleIdx - 1]!;
     return {
       kind: "article",
       articleId,
-      username: segments[articleIdx - 1]!,
+      username: rawUser.toLowerCase() !== "i" ? rawUser : null,
     };
   }
 

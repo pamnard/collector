@@ -1,0 +1,23 @@
+{
+  "data": {
+    "article_result_by_rest_id": {
+      "id": "QXJ0aWNsZUVudGl0eVJlc3VsdHM6MjExNjgyOTIxODkzNTg1NzE1Mg==",
+      "result": {
+        "__typename": "ArticleEntity",
+        "metadata": {
+          "tweet_results": {
+            "rest_id": "2116857257245987236"
+          },
+          "author_results": {
+            "result": {
+              "__typename": "User",
+              "core": {
+                "screen_name": "DeepSeekHarness"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

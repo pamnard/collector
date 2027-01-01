@@ -340,4 +340,57 @@ describe("createTwitterExtractorPlugin (#954)", () => {
       }),
     ).rejects.toThrow(/Twitter extract failed/);
   });
+
+  it("extracts https://x.com/{user}/article/{statusId} and removes URL even when contentId is entityId", async () => {
+    const writes = emptyWrites();
+    const statusArticleUrl = "https://x.com/DeepSeekHarness/article/2116857257245987236";
+    const gql = readFixture("graphql-article-by-tweet-id.json");
+    let note = fakeNote({ body: `Intro\n\n${statusArticleUrl}\n` });
+
+    const plugin = createTwitterExtractorPlugin({
+      getItemById: async () => note,
+      updateItem: async (itemId, input) => {
+        writes.updates.push({ itemId, input });
+        note = {
+          ...note,
+          content:
+            input.content !== undefined ? (input.content ?? "") : note.content,
+        };
+        return note.item;
+      },
+      attachMediaFiles: async (itemId, files) => {
+        writes.attaches.push({ itemId, files });
+        return attachedPaths(itemId, files);
+      },
+      fetchImpl: async (input) => {
+        const url = String(input);
+        if (url.includes("/1.1/guest/activate.json")) {
+          return textResponse(JSON.stringify({ guest_token: "gt-1" }), {
+            contentType: "application/json",
+          });
+        }
+        if (url.includes("/ArticleByTweetId")) {
+          return textResponse(gql, { contentType: "application/json" });
+        }
+        if (url.includes("pbs.twimg.com/media/")) {
+          return new Response(JPEG, {
+            status: 200,
+            headers: { "content-type": "image/jpeg" },
+          });
+        }
+        throw new Error(`unexpected URL: ${url}`);
+      },
+      lookupAddresses: OFFLINE_PUBLIC_LOOKUP,
+    });
+
+    const candidates = plugin.discover({ body: note.content ?? "" });
+    await plugin.extract({ itemId: note.item.id, candidate: candidates[0]! });
+
+    expect(writes.updates).toHaveLength(1);
+    expect(writes.updates[0]!.input.content).toContain("Intro");
+    expect(writes.updates[0]!.input.content).toContain("Full article body paragraph one");
+    expect(writes.updates[0]!.input.content).not.toContain(statusArticleUrl);
+    expect(writes.attaches).toHaveLength(1);
+    expect(writes.attaches[0]!.files).toHaveLength(2);
+  });
 });
