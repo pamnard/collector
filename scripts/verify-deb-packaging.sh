@@ -41,6 +41,10 @@ if ! grep -q 'collector-service-host/node-sql-worker.mjs' <<<"$deb_contents"; th
   echo "FAIL: .deb missing node-sql-worker.mjs next to cli.js" >&2
   exit 1
 fi
+if ! grep -q 'collector-service-host/node-sharp-worker.mjs' <<<"$deb_contents"; then
+  echo "FAIL: .deb missing node-sharp-worker.mjs next to cli.js" >&2
+  exit 1
+fi
 if ! grep -q 'collector-service-host/host_os_native.node' <<<"$deb_contents"; then
   echo "FAIL: .deb missing host_os_native.node next to cli.js" >&2
   exit 1

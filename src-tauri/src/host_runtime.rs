@@ -7,6 +7,7 @@ use thiserror::Error;
 
 const PACKAGED_HOST_DIR: &str = "collector-service-host";
 const NODE_SQL_WORKER: &str = "node-sql-worker.mjs";
+const NODE_SHARP_WORKER: &str = "node-sharp-worker.mjs";
 const HOST_OS_NATIVE: &str = "host_os_native.node";
 const CLI_RUNTIME_DIR: &str = "cli-runtime";
 const LEGACY_MCP_BIN_DIR: &str = "mcp-bin";
@@ -85,6 +86,7 @@ pub fn find_packaged_host_in_roots(
             let node_bin = require_packaged_file(&node_bin_path)?;
             let mcp_command = require_packaged_file(&host_dir.join(MCP_COMMAND))?;
             let _worker = require_packaged_file(&host_dir.join(NODE_SQL_WORKER))?;
+            let _sharp_worker = require_packaged_file(&host_dir.join(NODE_SHARP_WORKER))?;
             let _os_native = require_packaged_file(&host_dir.join(HOST_OS_NATIVE))?;
             let _mermaid = require_packaged_file(
                 &host_dir
@@ -418,6 +420,7 @@ mod tests {
         fs::write(host_dir.join(MCP_JS), b"// mcp bundle\n")?;
         fs::write(host_dir.join(CLI_JS), b"// cli bundle\n")?;
         fs::write(host_dir.join(NODE_SQL_WORKER), b"export {};\n")?;
+        fs::write(host_dir.join(NODE_SHARP_WORKER), b"export {};\n")?;
         fs::write(host_dir.join(HOST_OS_NATIVE), b"native")?;
         fs::create_dir_all(
             host_dir
@@ -548,6 +551,7 @@ mod tests {
         fs::write(host_dir.join("cli.js"), b"// host")?;
         fs::write(host_dir.join(MCP_COMMAND), b"mcp")?;
         fs::write(host_dir.join(NODE_SQL_WORKER), b"export {};\n")?;
+        fs::write(host_dir.join(NODE_SHARP_WORKER), b"export {};\n")?;
         fs::write(host_dir.join(HOST_OS_NATIVE), b"native")?;
 
         let error = find_packaged_host_in_roots(&[root.path().to_path_buf()])
@@ -575,6 +579,23 @@ mod tests {
         assert!(matches!(
             error,
             HostRuntimeError::MissingPackagedFile(path) if path == host_dir.join(NODE_SQL_WORKER)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn errors_when_packaged_sharp_worker_is_missing() -> Result<(), Box<dyn std::error::Error>> {
+        let root = tempdir()?;
+        let host_dir = root.path().join(PACKAGED_HOST_DIR);
+        create_packaged_host(&host_dir)?;
+        fs::remove_file(host_dir.join(NODE_SHARP_WORKER))?;
+
+        let error = find_packaged_host_in_roots(&[root.path().to_path_buf()])
+            .expect_err("missing node-sharp-worker.mjs must be an error");
+
+        assert!(matches!(
+            error,
+            HostRuntimeError::MissingPackagedFile(path) if path == host_dir.join(NODE_SHARP_WORKER)
         ));
         Ok(())
     }

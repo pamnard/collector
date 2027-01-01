@@ -22,6 +22,7 @@ import {
   clearItemCover,
   deleteMediaFile,
   DISK_ITEM_READ_CONCURRENCY,
+  itemCoverPath,
   listItemMediaWithPaths,
   mediaFilePath,
   readItemCoverSize,
@@ -96,7 +97,7 @@ export interface MediaCoverServiceDeps {
    */
   readCoverPixelSize: (
     absolutePath: string,
-  ) => Promise<ItemThumbnailPixelSize>;
+  ) => Promise<ItemThumbnailPixelSize | null>;
   onVaultPresentationChanged?: (
     payload: VaultPresentationChangedPayload,
   ) => void;
@@ -233,6 +234,7 @@ export function createMediaCoverService(
 
   /**
    * Prefer cover.size.json; sharp.metadata only once when the sidecar is missing (#822).
+   * Undecodable gallery/cover files return null so one bad format cannot break the batch (#1016).
    */
   const resolveCoverPixelSize = async (
     vaultPath: string,
@@ -240,17 +242,26 @@ export function createMediaCoverService(
     absoluteCoverPath: string,
   ): Promise<ItemThumbnailPixelSize | null> => {
     const ctx = deps.getContext();
-    const stored = await readItemCoverSize(ctx.fs, vaultPath, itemId);
-    if (stored) {
-      return stored;
+    const canonicalCoverPath = itemCoverPath(vaultPath, itemId);
+    if (absoluteCoverPath === canonicalCoverPath) {
+      const stored = await readItemCoverSize(ctx.fs, vaultPath, itemId);
+      if (stored) {
+        return stored;
+      }
+
+      console.warn(
+        "[media-cover] cover size sidecar missing; backfilling via sharp.metadata",
+        { itemId, absoluteCoverPath },
+      );
     }
 
-    console.warn(
-      "[media-cover] cover size sidecar missing; backfilling via sharp.metadata",
-      { itemId, absoluteCoverPath },
-    );
     const size = await deps.readCoverPixelSize(absoluteCoverPath);
-    await writeItemCoverSize(ctx.fs, vaultPath, itemId, size);
+    if (size === null) {
+      return null;
+    }
+    if (absoluteCoverPath === canonicalCoverPath) {
+      await writeItemCoverSize(ctx.fs, vaultPath, itemId, size);
+    }
     return size;
   };
 
@@ -302,6 +313,10 @@ export function createMediaCoverService(
                 row.id,
                 row.path,
               );
+              if (size === null) {
+                resolved.set(row.id, { path: null, size: null });
+                return;
+              }
               // path = display bitmap (#879); size still from cover.webp above.
               const displayPath =
                 (await resolveCoverSourceDisplayPath(
@@ -404,6 +419,7 @@ export function createMediaCoverService(
       absolutePath: file.absolute_path,
       filename: file.filename,
       mediaType: file.media_type,
+      strict: true,
     });
     const terminal = await deps.waitForCoverJob(jobId);
     if (terminal !== "succeeded") {

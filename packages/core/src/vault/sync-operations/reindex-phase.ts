@@ -50,18 +50,23 @@ export async function hydrateReindexQueue(
     DISK_ITEM_READ_CONCURRENCY,
     async (index) => {
       const { work, documentMarkdown } = pending[index]!;
-      work.item = await itemFileFromDocumentMarkdown(
-        ctx.fs,
-        vaultPath,
-        vaultId,
-        work.itemId,
-        documentMarkdown,
-        work.diskMtimeMs,
-        tagMaps,
-      );
-      const fts = ftsFieldsFromDocumentMarkdown(documentMarkdown);
-      work.content = fts.content;
-      work.hasContentFile = fts.hasContentFile;
+      try {
+        work.item = await itemFileFromDocumentMarkdown(
+          ctx.fs,
+          vaultPath,
+          vaultId,
+          work.itemId,
+          documentMarkdown,
+          work.diskMtimeMs,
+          tagMaps,
+        );
+        const fts = ftsFieldsFromDocumentMarkdown(documentMarkdown);
+        work.content = fts.content;
+        work.hasContentFile = fts.hasContentFile;
+      } catch (error) {
+        work.hydrateError =
+          error instanceof Error ? error.message : String(error);
+      }
     },
     { yieldEvery: INDEX_SYNC_WRITE_BATCH, yieldMs: INDEX_SYNC_YIELD_MS },
   );
@@ -87,7 +92,7 @@ export async function runReindexMetadataPhase(
       if (!work.item) {
         report.errors.push({
           itemId: work.itemId,
-          message: `Missing document for ${work.itemId}`,
+          message: work.hydrateError ?? `Missing document for ${work.itemId}`,
         });
         continue;
       }

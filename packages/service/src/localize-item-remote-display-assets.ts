@@ -45,17 +45,10 @@ export function createLocalizeItemRemoteDisplayAssets(deps: {
       itemUrl: input.itemUrl,
       fetchBytes,
       encodeCoverWebp: async (data, filename) => {
-        const cover = await encodeCover(
-          data,
-          filename,
-          inferMediaType(filename),
-        );
-        if (!cover) {
-          throw new Error(
-            `localizeRemoteDisplayAssets: encodeCoverWebp returned null for ${filename}`,
-          );
-        }
-        return cover;
+        const inferred = inferMediaType(filename);
+        const coverMediaType: MediaType =
+          inferred === "video" ? "video" : "image";
+        return encodeCover(data, filename, coverMediaType);
       },
     });
   };

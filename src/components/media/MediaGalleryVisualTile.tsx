@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Play, Star, Trash2 } from "lucide-react";
 import type { MediaWithPath } from "@collector/core";
 import {
@@ -12,7 +13,7 @@ import {
 } from "@/components/ui/attachment";
 import { toDisplayAssetSrc } from "../../utils/asset-src";
 import { MediaContextMenu, mediaContextMenuKind } from "./MediaContextMenu";
-import { fileTypeLabel } from "./media-gallery-helpers";
+import { fileTypeLabel, NonImageIcon } from "./media-gallery-helpers";
 
 interface MediaGalleryVisualTileProps {
   file: MediaWithPath;
@@ -33,6 +34,13 @@ export function MediaGalleryVisualTile({
 }: MediaGalleryVisualTileProps) {
   const isVideo = file.media_type === "video";
   const src = toDisplayAssetSrc(file.absolute_path);
+  const [imgFailed, setImgFailed] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+    setPosterFailed(false);
+  }, [src, coverSrc]);
 
   return (
     <MediaContextMenu
@@ -49,8 +57,12 @@ export function MediaGalleryVisualTile({
         <AttachmentMedia variant="image" className="aspect-square w-full!">
           {isVideo ? (
             <>
-              {coverSrc ? (
-                <img src={coverSrc} alt="" />
+              {coverSrc && !posterFailed ? (
+                <img
+                  src={coverSrc}
+                  alt=""
+                  onError={() => setPosterFailed(true)}
+                />
               ) : (
                 <video
                   src={`${src}#t=0.1`}
@@ -69,8 +81,12 @@ export function MediaGalleryVisualTile({
                 </span>
               </span>
             </>
+          ) : imgFailed ? (
+            <span className="flex h-full w-full items-center justify-center text-neutral-500 dark:text-neutral-400">
+              <NonImageIcon mediaType={file.media_type} />
+            </span>
           ) : (
-            <img src={src} alt="" />
+            <img src={src} alt="" onError={() => setImgFailed(true)} />
           )}
         </AttachmentMedia>
         <AttachmentContent>

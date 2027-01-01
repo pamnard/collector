@@ -6,4 +6,5 @@ export interface ReindexWork {
   item?: ItemFile;
   content?: string | null;
   hasContentFile?: boolean;
+  hydrateError?: string;
 }

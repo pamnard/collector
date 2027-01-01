@@ -1,5 +1,6 @@
 import type { JobPermanentFailure } from "@collector/api";
 import {
+  generateCoverJobType,
   itemDerivedRefreshJobType,
   itemExtractAutoJobType,
 } from "@collector/shared";
@@ -16,7 +17,17 @@ export function permanentFailureSummary(jobType: string, error: string): string 
   if (jobType === itemExtractAutoJobType.id) {
     return "Не удалось импортировать по ссылке в заметке";
   }
+  if (jobType === generateCoverJobType.id) {
+    return "Не удалось создать обложку заметки";
+  }
   return `Задача «${jobType}» не выполнилась`;
+}
+
+function isStrictInteractiveCoverJob(job: JobRow): boolean {
+  return (
+    job.type === generateCoverJobType.id &&
+    job.idempotency_key?.endsWith(":strict") === true
+  );
 }
 
 export function reportPermanentFailure(
@@ -39,6 +50,10 @@ export function reportPermanentFailure(
     detail: info.detail,
     attempts: info.attempts,
   });
+  // Caller of setItemCoverFromMedia awaits the job and surfaces the alert directly.
+  if (isStrictInteractiveCoverJob(job)) {
+    return;
+  }
   onPermanentFailure?.(info);
 }
 

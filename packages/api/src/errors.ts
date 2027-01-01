@@ -40,6 +40,7 @@ export interface CollectorApiDomainError extends CollectorApiErrorBase {
     | "db_not_initialized"
     | "index_unhealthy"
     | "conflict"
+    | "unsupported_media"
     | "failed";
 }
 

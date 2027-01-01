@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import {
   generateCoverFromMedia,
@@ -12,6 +12,7 @@ import {
   resolveServiceHostDir,
   seekTargetSeconds,
 } from "./node-cover.js";
+import * as sharpClientMod from "./sharp-worker-client.js";
 
 function ffmpegAvailable(): boolean {
   const bin = resolveFfmpegBinary();
@@ -204,5 +205,87 @@ describe("generateCoverFromMedia (node)", () => {
       "video",
     );
     expect(cover).toBeNull();
+  });
+
+  it("renders a valid SVG figure into a webp cover (#1016)", async () => {
+    const svg = new TextEncoder().encode(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect width="600" height="300" fill="#10b981"/></svg>',
+    );
+    const cover = await generateCoverFromMedia(svg, "figure.svg", "image");
+    expect(cover).not.toBeNull();
+    expect(cover!.size).toEqual({ width: 480, height: 240 });
+    const meta = await sharp(Buffer.from(cover!.data)).metadata();
+    expect(meta.format).toBe("webp");
+  });
+
+  it("soft-fails to null on malformed SVG, BMP, ICO, and arbitrary image bytes (#1016)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "collector-cover-bad-img-"));
+    try {
+      const payloads: Array<[string, Uint8Array]> = [
+        [
+          "broken.svg",
+          new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><g>'),
+        ],
+        [
+          "zero.svg",
+          new TextEncoder().encode(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"/>',
+          ),
+        ],
+        [
+          "legacy.bmp",
+          new Uint8Array([
+            0x42, 0x4d, 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 1,
+            0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0,
+          ]),
+        ],
+        ["random.png", new Uint8Array([1, 2, 3, 4, 5, 6])],
+      ];
+
+      for (const [filename, bytes] of payloads) {
+        expect(
+          await generateCoverFromMedia(bytes, filename, "image"),
+        ).toBeNull();
+        const diskPath = join(dir, filename);
+        const { writeFileSync } = await import("node:fs");
+        writeFileSync(diskPath, bytes);
+        expect(
+          await generateCoverFromMediaPath(diskPath, filename, "image"),
+        ).toBeNull();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rethrows transient sharp worker crash/timeout instead of returning null (#1016)", async () => {
+    const spy = vi
+      .spyOn(sharpClientMod, "getDefaultSharpWorkerClient")
+      .mockReturnValue({
+        coverFromBuffer: async () => {
+          throw new sharpClientMod.ImageDecodeError("worker timeout", {
+            reason: "worker_timeout",
+          });
+        },
+        coverFromPath: async () => {
+          throw new sharpClientMod.ImageDecodeError("worker crashed", {
+            reason: "worker_crashed",
+          });
+        },
+        deriveWebp: async () => Buffer.alloc(0),
+        readMetadata: async () => ({ format: null, width: null, height: null }),
+        close: async () => {},
+      });
+
+    try {
+      await expect(
+        generateCoverFromMedia(new Uint8Array([1, 2, 3]), "a.png", "image"),
+      ).rejects.toThrow(/worker timeout/);
+      await expect(
+        generateCoverFromMediaPath("/tmp/a.png", "a.png", "image"),
+      ).rejects.toThrow(/worker crashed/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

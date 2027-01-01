@@ -19,6 +19,7 @@ import {
 } from "@collector/shared";
 import { vaultsRoot } from "@collector/core";
 import { loadHostOsNative } from "./os-native.js";
+import { closeDefaultSharpWorkerClient } from "./sharp-worker-client.js";
 import { createServiceDomainRuntime } from "./domain-runtime.js";
 import { isValidBearer } from "./http/bearer.js";
 import { writeCorsPreflight } from "./http/cors.js";
@@ -350,6 +351,7 @@ export async function startServiceHost(
       uiServer.close((err) => (err ? reject(err) : resolve()));
     });
     await runtime.close();
+    await closeDefaultSharpWorkerClient();
   };
 
   const baseUrl = `http://${listenHost}:${address.port}`;

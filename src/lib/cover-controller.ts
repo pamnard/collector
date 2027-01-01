@@ -216,6 +216,11 @@ export function createCoverController(
           },
         });
       },
+    }).catch((error: unknown) => {
+      console.warn("[cover-controller] progressive cover refresh failed", {
+        itemId,
+        error,
+      });
     });
   }
 
@@ -300,7 +305,9 @@ export function createCoverController(
     if (flight && flight.version === requestVersion) {
       return;
     }
-    void beginFlight(requestVersion, orderedItems);
+    void beginFlight(requestVersion, orderedItems).catch((error: unknown) => {
+      console.warn("[cover-controller] cover flight failed", { error });
+    });
   }
 
   return {

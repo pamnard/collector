@@ -525,4 +525,38 @@ describe("localizeRemoteDisplayAssets (#739)", () => {
 
     expect(await listMediaFiles(fs, path, itemId)).toEqual([]);
   });
+
+  it("keeps downloaded file and clears frontmatter thumbnail when encodeCoverWebp returns null (#1016)", async () => {
+    const { ctx, path, vaultId, itemId } = await seedNote(
+      "Undecodable thumb",
+      "![valid](https://cdn.example/fig.png)",
+    );
+    const raw = (await readItemRawMarkdown(fs, path, itemId)).replace(
+      "---\n",
+      "---\nthumbnail: https://cdn.example/favicon.ico\n",
+    );
+
+    const result = await localizeRemoteDisplayAssets({
+      ctx,
+      vaultPath: path,
+      vaultId,
+      itemId,
+      rawMarkdown: raw,
+      fetchBytes: async (url) =>
+        url.includes("favicon")
+          ? new Uint8Array([0, 0, 1, 0])
+          : new Uint8Array([137, 80, 78, 71]),
+      encodeCoverWebp: async () => null,
+    });
+
+    expect(result.changed).toBe(true);
+    expect(result.text).not.toContain("https://cdn.example/");
+    expect(await fs.exists(itemCoverPath(path, itemId))).toBe(false);
+    const media = await listMediaFiles(fs, path, itemId);
+    expect(media).toHaveLength(2);
+    expect(media.map((m) => m.filename).sort()).toEqual([
+      "favicon.ico",
+      "fig.png",
+    ]);
+  });
 });

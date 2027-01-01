@@ -16,7 +16,11 @@ import {
 import { readTagsFile } from "../tag-io.js";
 import { itemMarkdownPath } from "../paths.js";
 import { createVault } from "../vault-operations.js";
-import { hydrateReindexQueue } from "./reindex-phase.js";
+import { createEmptySyncReport } from "./progress.js";
+import {
+  hydrateReindexQueue,
+  runReindexMetadataPhase,
+} from "./reindex-phase.js";
 import type { ReindexWork } from "./types.js";
 
 describe("hydrateReindexQueue", () => {
@@ -163,5 +167,53 @@ body
       );
       expect(work.item!.tag_ids).toEqual(resolved.tag_ids);
     }
+  });
+
+  it("isolates a malformed document in hydrateReindexQueue without aborting sibling items (#1016)", async () => {
+    const { meta, path } = await seedVault();
+    const diskMtimeMs = Date.now();
+    const goodId = `${createId()}.md`;
+    const badId = `${createId()}.md`;
+
+    await fs.writeText(
+      itemMarkdownPath(path, goodId),
+      documentMarkdown("Good Note", []),
+    );
+    await fs.writeText(
+      itemMarkdownPath(path, badId),
+      documentMarkdown("Bad Note", ["triggers-catalog-read"]),
+    );
+
+    const ctx = { fs, index: new SqlVaultIndexStore(new MemorySqlAdapter()) };
+    await ctx.index.upsertVault(meta, path);
+    const tagMaps: TagMapsHolder = { maps: await loadTagMaps(fs, path) };
+    // Corrupt tags.json on disk so resolving a missing tag for badId throws inside itemFileFromDocumentMarkdown.
+    await fs.writeText(join(path, "tags.json"), "{corrupt-json");
+
+    const reindexQueue: ReindexWork[] = [
+      { itemId: badId, diskMtimeMs },
+      { itemId: goodId, diskMtimeMs },
+    ];
+
+    await hydrateReindexQueue(ctx, path, meta.id, tagMaps, reindexQueue);
+
+    expect(reindexQueue[0]!.item).toBeUndefined();
+    expect(reindexQueue[0]!.hydrateError).toBeTruthy();
+    expect(reindexQueue[1]!.item?.title).toBe("Good Note");
+
+    const report = createEmptySyncReport();
+    await runReindexMetadataPhase(
+      ctx,
+      meta.id,
+      report,
+      reindexQueue,
+      0,
+      reindexQueue.length,
+      () => {},
+    );
+
+    expect(report.indexed).toBe(1);
+    expect(report.errors).toHaveLength(1);
+    expect(report.errors[0]!.itemId).toBe(badId);
   });
 });

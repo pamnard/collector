@@ -747,4 +747,69 @@ describe("host HTTP /media/derive (#882)", () => {
       await host.close();
     }
   });
+
+  it("contains unexpected/corrupt formats on /media/derive (415) while serving raw vault files on /media/file (#1016)", async () => {
+    const { host, token, dataDir } = await start();
+    try {
+      const mediaDir = join(dataDir, "vaults", "v1", "note.media");
+      mkdirSync(mediaDir, { recursive: true });
+      const validSvgPath = join(mediaDir, "valid.svg");
+      const brokenSvgPath = join(mediaDir, "broken.svg");
+      const unknownBinPath = join(mediaDir, "mystery.unforeseen");
+
+      writeFileSync(
+        validSvgPath,
+        '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" fill="#22c55e"/></svg>',
+      );
+      writeFileSync(brokenSvgPath, '<svg xmlns="http://www.w3.org/2000/svg"><g>');
+      writeFileSync(unknownBinPath, Buffer.from([0xde, 0xad, 0xbe, 0xef, 0x00]));
+
+      const validDerive = await fetch(
+        `${host.baseUrl}/media/derive?path=${encodeURIComponent(validSvgPath)}&w=128&token=${encodeURIComponent(token)}`,
+      );
+      expect(validDerive.status).toBe(200);
+      expect(validDerive.headers.get("content-type")).toBe("image/webp");
+
+      for (const badPath of [brokenSvgPath, unknownBinPath]) {
+        const badDerive = await fetch(
+          `${host.baseUrl}/media/derive?path=${encodeURIComponent(badPath)}&w=128&token=${encodeURIComponent(token)}`,
+        );
+        expect(badDerive.status).toBe(415);
+        const body = (await badDerive.json()) as {
+          ok: boolean;
+          error?: { code?: string };
+        };
+        expect(body.ok).toBe(false);
+        expect(body.error?.code).toBe("unsupported_media");
+      }
+
+      const svgFileRes = await fetch(
+        `${host.baseUrl}/media/file?path=${encodeURIComponent(validSvgPath)}&token=${encodeURIComponent(token)}`,
+      );
+      expect(svgFileRes.status).toBe(200);
+      expect(svgFileRes.headers.get("content-type")).toBe("image/svg+xml");
+      expect(svgFileRes.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(svgFileRes.headers.get("content-security-policy")).toContain(
+        "sandbox",
+      );
+
+      const unknownFileRes = await fetch(
+        `${host.baseUrl}/media/file?path=${encodeURIComponent(unknownBinPath)}&token=${encodeURIComponent(token)}`,
+      );
+      expect(unknownFileRes.status).toBe(200);
+      expect(unknownFileRes.headers.get("content-type")).toBe(
+        "application/octet-stream",
+      );
+      expect(unknownFileRes.headers.get("x-content-type-options")).toBe(
+        "nosniff",
+      );
+
+      const healthRes = await fetch(`${host.baseUrl}/health`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(healthRes.status).toBe(200);
+    } finally {
+      await host.close();
+    }
+  });
 });

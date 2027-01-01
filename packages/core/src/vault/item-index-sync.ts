@@ -27,23 +27,17 @@ import {
   readVaultItemSourceRefBatch,
   statVaultItemMetaBatch,
 } from "./vault-fs-batch.js";
-import { hydrateReindexQueue } from "./sync-operations/reindex-phase.js";
+import {
+  hydrateReindexQueue,
+  runReindexMetadataPhase,
+} from "./sync-operations/reindex-phase.js";
+import { createEmptySyncReport } from "./sync-operations/progress.js";
+import type { ReindexWork } from "./sync-operations/types.js";
 import {
   embeddingRefreshInputFromItem,
   flushEmbeddingRefresh,
   tagNamesForItem,
 } from "./item-embedding-refresh.js";
-
-function createEmptySyncReport(): SyncReport {
-  return {
-    indexed: 0,
-    patched: 0,
-    skipped: 0,
-    contentIndexed: 0,
-    removed: 0,
-    errors: [],
-  };
-}
 
 /** Targeted index reconcile for explicit item ids (filesystem watcher path). */
 export async function syncIndexItemsFromFilesystem(
@@ -96,13 +90,7 @@ export async function syncIndexItemsFromFilesystem(
 
   const existingIds = uniqueItemIds.filter((itemId) => presentIds.has(itemId));
   const metadataReadQueue: Array<{ itemId: string; diskMtimeMs: number }> = [];
-  const reindexQueue: Array<{
-    itemId: string;
-    diskMtimeMs: number;
-    item?: ItemFile;
-    content?: string | null;
-    hasContentFile?: boolean;
-  }> = [];
+  const reindexQueue: ReindexWork[] = [];
   const mtimeHealFromContentIds: string[] = [];
 
   const resolvedMtimes = new Map<string, number>();
@@ -325,43 +313,15 @@ export async function syncIndexItemsFromFilesystem(
     await hydrateReindexQueue(ctx, vaultPath, vaultId, tagMaps, reindexQueue);
   }
 
-  for (let offset = 0; offset < reindexQueue.length; offset += INDEX_SYNC_WRITE_BATCH) {
-    const workBatch = reindexQueue.slice(
-      offset,
-      offset + INDEX_SYNC_WRITE_BATCH,
-    );
-    const records: Array<{ item: ItemFile; fileMtimeMs: number }> = [];
-    const workByRecord: typeof reindexQueue = [];
-    for (const work of workBatch) {
-      if (!work.item) {
-        report.errors.push({
-          itemId: work.itemId,
-          message: `Missing document for ${work.itemId}`,
-        });
-        continue;
-      }
-      records.push({ item: work.item, fileMtimeMs: work.diskMtimeMs });
-      workByRecord.push(work);
-    }
-
-    try {
-      if (records.length > 0) {
-        await ctx.index.upsertItemMetadataBatch(records, vaultId);
-        report.indexed += records.length;
-      }
-    } catch (error) {
-      for (const work of workByRecord) {
-        report.errors.push({
-          itemId: work.itemId,
-          message: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-
-    if (offset + workBatch.length < reindexQueue.length) {
-      await yieldToEventLoop(INDEX_SYNC_YIELD_MS);
-    }
-  }
+  await runReindexMetadataPhase(
+    ctx,
+    vaultId,
+    report,
+    reindexQueue,
+    0,
+    reindexQueue.length,
+    () => {},
+  );
 
   const sourceRefs = await readVaultItemSourceRefBatch(
     ctx.fs,
