@@ -435,4 +435,63 @@ describe("media operations", () => {
       index.upsertItem = realUpsertItem;
     }
   });
+
+  it("attaches unexpected file formats as other media and skips vanished stat entries on list (#1016)", async () => {
+    dataDir = await mkdtemp(join(tmpdir(), "collector-media-unforeseen-"));
+    const sql = new MemorySqlAdapter();
+    const ctx = { fs, index: new SqlVaultIndexStore(sql) };
+    const { meta, path } = await createVault(ctx, dataDir, { name: "Vault" });
+    const itemId = `${createId()}.md`;
+    await upsertItem(ctx, path, meta.id, {
+      item: {
+        id: itemId,
+        vault_id: meta.id,
+        title: "Unforeseen media note",
+        description: "",
+        content_type: "note",
+        source_type: "manual",
+        metadata: {},
+        properties: {},
+        tag_ids: [],
+        collection_ids: [],
+        folder_path: "",
+        content_revision: 1,
+        word_count: 0,
+        character_count: 0,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      content: "body",
+    });
+    const rawBytes = Uint8Array.from([0xca, 0xfe, 0xba, 0xbe, 0x42]);
+
+    const attached = await attachMediaFile(ctx, path, itemId, {
+      filename: "diagram.unforeseen",
+      data: rawBytes,
+    });
+    expect(attached.media_type).toBe("other");
+
+    const origStat = fs.stat.bind(fs);
+    const ghostName = "ghost.bin";
+    const origReadDir = fs.readDirEntries.bind(fs);
+    fs.readDirEntries = async (dirPath) => {
+      const entries = await origReadDir(dirPath);
+      return [...entries, { name: ghostName, isDirectory: false }];
+    };
+    fs.stat = async (targetPath) => {
+      if (targetPath.endsWith(`/${ghostName}`)) {
+        return { mtimeMs: null, sizeBytes: null };
+      }
+      return origStat(targetPath);
+    };
+
+    try {
+      const listed = await listMediaFiles(fs, path, itemId);
+      expect(listed).toHaveLength(1);
+      expect(listed[0]!.filename).toBe("diagram.unforeseen");
+    } finally {
+      fs.readDirEntries = origReadDir;
+      fs.stat = origStat;
+    }
+  });
 });

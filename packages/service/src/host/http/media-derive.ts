@@ -22,7 +22,11 @@ import {
   mediaDeriveVersionFromMtimeMs,
   type MediaDeriveWidth,
 } from "@collector/shared";
-import sharp from "sharp";
+import {
+  getDefaultSharpWorkerClient,
+  isDeterministicImageDecodeError,
+  isImageDecodeError,
+} from "../sharp-worker-client.js";
 import { mapHandlerThrownToApiError } from "../wire/errors.js";
 import { isValidHostToken } from "./bearer.js";
 import { corsHeadersForRequest } from "./cors.js";
@@ -144,14 +148,11 @@ export async function encodeDerivedWebpDefault(input: {
   width: MediaDeriveWidth;
   quality: number;
 }): Promise<Buffer> {
-  return sharp(input.sourcePath)
-    .rotate()
-    .resize({
-      width: input.width,
-      withoutEnlargement: true,
-    })
-    .webp({ quality: input.quality })
-    .toBuffer();
+  return getDefaultSharpWorkerClient().deriveWebp({
+    sourcePath: input.sourcePath,
+    width: input.width,
+    quality: input.quality,
+  });
 }
 
 /** Unique temp path for an atomic cache publish (never pid+Date.now) (#933). */
@@ -263,6 +264,37 @@ export async function handleMediaDerive(
   } catch (error) {
     if (res.headersSent) {
       throw error;
+    }
+    if (isDeterministicImageDecodeError(error)) {
+      console.warn("[collector] /media/derive unsupported or corrupt media:", {
+        path: url.searchParams.get("path"),
+        error: error.message,
+      });
+      writeJson(req, res, 415, {
+        ok: false,
+        error: {
+          layer: "domain",
+          code: "unsupported_media",
+          message: error.message,
+        } satisfies CollectorApiError,
+      });
+      return;
+    }
+    if (isImageDecodeError(error)) {
+      console.error("[collector] /media/derive worker failure:", {
+        path: url.searchParams.get("path"),
+        reason: error.reason,
+        error: error.message,
+      });
+      writeJson(req, res, 503, {
+        ok: false,
+        error: {
+          layer: "domain",
+          code: "failed",
+          message: error.message,
+        } satisfies CollectorApiError,
+      });
+      return;
     }
     console.error("[collector] /media/derive failed:", error);
     writeJson(req, res, 500, {

@@ -8,7 +8,6 @@ import { execFile } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -22,7 +21,10 @@ import {
   coverPixelSizeSchema,
   seekTargetSeconds,
 } from "@collector/shared";
-import sharp from "sharp";
+import {
+  getDefaultSharpWorkerClient,
+  isDeterministicImageDecodeError,
+} from "./sharp-worker-client.js";
 
 export { seekTargetSeconds };
 
@@ -178,25 +180,46 @@ async function extractVideoFramePng(
   );
 }
 
-async function imageBytesToCoverWebp(data: Uint8Array): Promise<GeneratedCover> {
-  const { data: buffer, info } = await sharp(Buffer.from(data))
-    .rotate()
-    .resize({
-      width: COVER_MAX_EDGE,
-      height: COVER_MAX_EDGE,
-      fit: "inside",
-      withoutEnlargement: true,
-    })
-    .webp({ quality: COVER_WEBP_QUALITY })
-    .toBuffer({ resolveWithObject: true });
+function isEnoent(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as NodeJS.ErrnoException).code === "ENOENT"
+  );
+}
 
+function toGeneratedCover(out: {
+  data: Uint8Array;
+  width: number;
+  height: number;
+}): GeneratedCover {
   return {
-    data: new Uint8Array(buffer),
+    data: out.data,
     size: coverPixelSizeSchema.parse({
-      width: info.width,
-      height: info.height,
+      width: out.width,
+      height: out.height,
     }),
   };
+}
+
+async function imageBytesToCoverWebp(data: Uint8Array): Promise<GeneratedCover> {
+  return toGeneratedCover(
+    await getDefaultSharpWorkerClient().coverFromBuffer({
+      data,
+      maxEdge: COVER_MAX_EDGE,
+      quality: COVER_WEBP_QUALITY,
+    }),
+  );
+}
+
+async function imagePathToCoverWebp(inputPath: string): Promise<GeneratedCover> {
+  return toGeneratedCover(
+    await getDefaultSharpWorkerClient().coverFromPath({
+      sourcePath: inputPath,
+      maxEdge: COVER_MAX_EDGE,
+      quality: COVER_WEBP_QUALITY,
+    }),
+  );
 }
 
 async function ensureFfmpegRunnable(
@@ -243,8 +266,7 @@ export async function generateCoverFromVideoPath(
     const duration = await probeDurationSeconds(ffmpegBin, inputPath);
     const seek = seekTargetSeconds(duration);
     await extractVideoFramePng(ffmpegBin, inputPath, framePath, seek);
-    const frame = readFileSync(framePath);
-    return imageBytesToCoverWebp(new Uint8Array(frame));
+    return await imagePathToCoverWebp(framePath);
   } catch (error) {
     console.error("[node-cover] video cover soft-fail: decode/seek/encode", {
       filename,
@@ -278,7 +300,18 @@ export async function generateCoverFromMedia(
   mediaType: MediaType,
 ): Promise<GeneratedCover | null> {
   if (mediaType === "image") {
-    return imageBytesToCoverWebp(data);
+    try {
+      return await imageBytesToCoverWebp(data);
+    } catch (error) {
+      if (!isDeterministicImageDecodeError(error)) {
+        throw error;
+      }
+      console.error("[node-cover] image cover soft-fail: decode/encode", {
+        filename,
+        error: error.message,
+      });
+      return null;
+    }
   }
 
   if (mediaType === "video") {
@@ -294,8 +327,18 @@ export async function generateCoverFromMediaPath(
   mediaType: MediaType,
 ): Promise<GeneratedCover | null> {
   if (mediaType === "image") {
-    const data = new Uint8Array(readFileSync(absolutePath));
-    return imageBytesToCoverWebp(data);
+    try {
+      return await imagePathToCoverWebp(absolutePath);
+    } catch (error) {
+      if (isEnoent(error) || !isDeterministicImageDecodeError(error)) {
+        throw error;
+      }
+      console.error("[node-cover] image cover soft-fail: decode/encode", {
+        filename,
+        error: error.message,
+      });
+      return null;
+    }
   }
 
   if (mediaType === "video") {

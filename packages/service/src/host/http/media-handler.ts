@@ -8,6 +8,7 @@ import { realpath, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname } from "node:path";
 import type { CollectorApiError } from "@collector/api";
+import { mapHandlerThrownToApiError } from "../wire/errors.js";
 import { isValidHostToken } from "./bearer.js";
 import { corsHeadersForRequest } from "./cors.js";
 import { writeJson } from "./write-json.js";
@@ -121,6 +122,20 @@ export function parseByteRange(
   return { kind: "ok", start, end };
 }
 
+const SVG_SANDBOX_CSP =
+  "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+
+function securityHeadersForContentType(
+  contentType: string,
+): Record<string, string> {
+  return {
+    "x-content-type-options": "nosniff",
+    ...(contentType === "image/svg+xml"
+      ? { "content-security-policy": SVG_SANDBOX_CSP }
+      : {}),
+  };
+}
+
 /** Pipe a vault file stream; destroy the fd when the client aborts early. */
 export function pipeMediaStream(
   stream: ReadStream,
@@ -132,13 +147,18 @@ export function pipeMediaStream(
       stream.destroy();
     }
   };
+  res.on("error", () => {
+    destroyStream();
+  });
   stream.on("error", (streamError) => {
     console.error("[media-handler] stream error", {
       path: resolvedPath,
       error: streamError,
     });
-    if (!res.writableEnded) {
-      res.destroy(streamError);
+    // Never pass streamError to res.destroy(err): without an external error
+    // listener on ServerResponse, Node emits uncaught 'error' (#1016).
+    if (!res.writableEnded && !res.destroyed) {
+      res.destroy();
     }
   });
   res.once("close", destroyStream);
@@ -149,6 +169,29 @@ export function pipeMediaStream(
  * Serve vault media for an authenticated GET/HEAD /media/file request.
  */
 export async function handleMediaFile(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  options: MediaHandlerOptions,
+): Promise<void> {
+  try {
+    await handleMediaFileUnchecked(req, res, url, options);
+  } catch (error) {
+    if (res.headersSent) {
+      if (!res.destroyed) {
+        res.destroy();
+      }
+      return;
+    }
+    console.error("[collector] /media/file failed:", error);
+    writeJson(req, res, 500, {
+      ok: false,
+      error: mapHandlerThrownToApiError(error),
+    });
+  }
+}
+
+async function handleMediaFileUnchecked(
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
@@ -248,6 +291,7 @@ export async function handleMediaFile(
 
   const size = fileStat.size;
   const contentType = contentTypeForPath(resolvedPath);
+  const securityHeaders = securityHeadersForContentType(contentType);
   const cors = corsHeadersForRequest(req);
   const isHead = req.method === "HEAD";
   const rangeHeader =
@@ -259,6 +303,7 @@ export async function handleMediaFile(
       "content-type": contentType,
       "content-range": `bytes */${size}`,
       "accept-ranges": "bytes",
+      ...securityHeaders,
       ...cors,
     };
     res.writeHead(416, headers);
@@ -273,6 +318,7 @@ export async function handleMediaFile(
       "content-length": String(length),
       "accept-ranges": "bytes",
       "content-range": `bytes ${range.start}-${range.end}/${size}`,
+      ...securityHeaders,
       ...cors,
     };
     res.writeHead(206, headers);
@@ -292,6 +338,7 @@ export async function handleMediaFile(
     "content-type": contentType,
     "content-length": String(size),
     "accept-ranges": "bytes",
+    ...securityHeaders,
     ...cors,
   };
   res.writeHead(200, headers);

@@ -605,7 +605,7 @@ export type FetchRemoteBytes = (url: string) => Promise<Uint8Array>;
 export type EncodeCoverWebp = (
   data: Uint8Array,
   filename: string,
-) => Promise<GeneratedCover>;
+) => Promise<GeneratedCover | null>;
 
 export interface LocalizeRemoteDisplayAssetsOptions {
   ctx: VaultContext;
@@ -823,27 +823,39 @@ export async function localizeRemoteDisplayAssets(
     if (fmThumbnailBytes && fmThumbnail) {
       const filename = filenameFromRemoteImageUrl(fmThumbnail);
       const cover = await encodeCoverWebp(fmThumbnailBytes, filename);
-      await applyItemCover(
-        ctx,
-        vaultPath,
-        vaultId,
-        itemId,
-        cover.data,
-        cover.size,
-      );
+      if (cover) {
+        await applyItemCover(
+          ctx,
+          vaultPath,
+          vaultId,
+          itemId,
+          cover.data,
+          cover.size,
+        );
+      } else {
+        // Keep user file on disk even when decoder cannot rasterize cover (#1016).
+        const saved = await attachMediaFile(ctx, vaultPath, itemId, {
+          filename,
+          data: fmThumbnailBytes,
+          mediaType: inferMediaType(filename),
+        });
+        attachedMediaIds.push(saved.id);
+      }
       clearThumbnail = true;
       changed = true;
     } else if (teaserBytes) {
       const cover = await encodeCoverWebp(teaserBytes, "mqdefault.jpg");
-      await applyItemCover(
-        ctx,
-        vaultPath,
-        vaultId,
-        itemId,
-        cover.data,
-        cover.size,
-      );
-      changed = true;
+      if (cover) {
+        await applyItemCover(
+          ctx,
+          vaultPath,
+          vaultId,
+          itemId,
+          cover.data,
+          cover.size,
+        );
+        changed = true;
+      }
     }
 
     if (!changed) {

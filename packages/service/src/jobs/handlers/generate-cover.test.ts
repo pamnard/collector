@@ -48,9 +48,11 @@ async function waitFor(
   throw new Error("waitFor timed out");
 }
 
+const sampleItemId = "00000000-0000-4000-8000-000000000001.md";
+
 const samplePayload = {
   vaultId: "vault-1",
-  itemId: "note.md",
+  itemId: sampleItemId,
   mediaId: "m1",
   absolutePath: "/vault/note.media/a.png",
   filename: "a.png",
@@ -61,6 +63,7 @@ describe("generateCover job (#636 / #640)", () => {
   const dirs: string[] = [];
   const queues: JobQueue[] = [];
   const readBinary = vi.fn(async () => new Uint8Array([1, 2, 3]));
+  const exists = vi.fn(async () => false);
   const resolveVaultPath = vi.fn(async () => "/vault");
   const generateCoverFromMedia = vi.fn(
     async () =>
@@ -93,6 +96,8 @@ describe("generateCover job (#636 / #640)", () => {
     ]);
     readBinary.mockClear();
     readBinary.mockResolvedValue(new Uint8Array([1, 2, 3]));
+    exists.mockReset();
+    exists.mockResolvedValue(false);
     resolveVaultPath.mockClear();
     generateCoverFromMedia.mockReset();
     generateCoverFromMedia.mockResolvedValue({
@@ -117,7 +122,7 @@ describe("generateCover job (#636 / #640)", () => {
 
   function handler() {
     return createGenerateCoverHandler({
-      getContext: () => ({ fs: { readBinary } }) as never,
+      getContext: () => ({ fs: { readBinary, exists } }) as never,
       resolveVaultPath,
       generateCoverFromMedia,
       generateCoverFromMediaPath,
@@ -136,32 +141,32 @@ describe("generateCover job (#636 / #640)", () => {
       }),
     ).resolves.toEqual({ status: "ok" });
     expect(resolveVaultPath).toHaveBeenCalledWith("vault-1");
-    expect(readBinary).toHaveBeenCalledWith("/vault/note.media/a.png");
-    expect(generateCoverFromMedia).toHaveBeenCalledWith(
-      new Uint8Array([1, 2, 3]),
+    expect(readBinary).not.toHaveBeenCalled();
+    expect(generateCoverFromMedia).not.toHaveBeenCalled();
+    expect(generateCoverFromMediaPath).toHaveBeenCalledWith(
+      "/vault/note.media/a.png",
       "a.png",
       "image",
     );
-    expect(generateCoverFromMediaPath).not.toHaveBeenCalled();
     expect(listItemMediaWithPaths).toHaveBeenCalledWith(
-      expect.objectContaining({ fs: { readBinary } }),
+      expect.objectContaining({ fs: { readBinary, exists } }),
       "/vault",
-      "note.md",
+      sampleItemId,
     );
     expect(applyItemCover).toHaveBeenCalledWith(
-      expect.objectContaining({ fs: { readBinary } }),
+      expect.objectContaining({ fs: { readBinary, exists } }),
       "/vault",
       "vault-1",
-      "note.md",
-      new Uint8Array([9, 9, 9]),
-      { width: 320, height: 240 },
+      sampleItemId,
+      new Uint8Array([7, 7, 7]),
+      { width: 160, height: 90 },
       { sourceMediaId: "m1", sourceFilename: "a.png" },
     );
-    expect(invalidateThumbnailPathCache).toHaveBeenCalledWith("note.md");
+    expect(invalidateThumbnailPathCache).toHaveBeenCalledWith(sampleItemId);
     expect(onVaultPresentationChanged).toHaveBeenCalledWith({
       vaultId: "vault-1",
       kind: "itemCoverChanged",
-      itemId: "note.md",
+      itemId: sampleItemId,
       folderPath: "",
     });
   });
@@ -183,7 +188,7 @@ describe("generateCover job (#636 / #640)", () => {
         attempts: 0,
         payload: {
           vaultId: "vault-1",
-          itemId: "note.md",
+          itemId: sampleItemId,
           mediaId: "m-vid",
           absolutePath: "/vault/note.media/clip.mp4",
           filename: "clip.mp4",
@@ -203,15 +208,15 @@ describe("generateCover job (#636 / #640)", () => {
       expect.anything(),
       "/vault",
       "vault-1",
-      "note.md",
+      sampleItemId,
       new Uint8Array([7, 7, 7]),
       { width: 160, height: 90 },
       { sourceMediaId: "m-vid", sourceFilename: "clip.mp4" },
     );
   });
 
-  it("returns retryable fail when cover generation yields null", async () => {
-    generateCoverFromMedia.mockResolvedValueOnce(null);
+  it("skips quietly when auto cover generation yields null and no fallback exists (#1016)", async () => {
+    generateCoverFromMediaPath.mockResolvedValueOnce(null);
 
     await expect(
       handler()({
@@ -220,21 +225,84 @@ describe("generateCover job (#636 / #640)", () => {
         attempts: 0,
         payload: samplePayload,
       }),
-    ).resolves.toEqual({
-      status: "fail",
-      retryable: true,
-      error: "generateCover returned null",
-    });
+    ).resolves.toEqual({ status: "ok" });
     expect(applyItemCover).not.toHaveBeenCalled();
     expect(invalidateThumbnailPathCache).not.toHaveBeenCalled();
     expect(onVaultPresentationChanged).not.toHaveBeenCalled();
   });
 
-  it("succeeds quietly when readBinary hits ENOENT for a deleted source (#875)", async () => {
+  it("falls back to the next valid media candidate when primary auto candidate is undecodable (#1016)", async () => {
+    listItemMediaWithPaths.mockResolvedValue([
+      {
+        id: "m1",
+        media_type: "image",
+        filename: "diagram.bmp",
+        absolute_path: "/vault/note.media/diagram.bmp",
+      },
+      {
+        id: "m2",
+        media_type: "image",
+        filename: "photo.png",
+        absolute_path: "/vault/note.media/photo.png",
+      },
+    ]);
+    generateCoverFromMediaPath
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        data: new Uint8Array([5, 5, 5]),
+        size: { width: 200, height: 100 },
+      });
+
+    await expect(
+      handler()({
+        id: "job-fallback",
+        type: "generateCover",
+        attempts: 0,
+        payload: {
+          ...samplePayload,
+          mediaId: "m1",
+          filename: "diagram.bmp",
+          absolutePath: "/vault/note.media/diagram.bmp",
+        },
+      }),
+    ).resolves.toEqual({ status: "ok" });
+
+    expect(applyItemCover).toHaveBeenCalledWith(
+      expect.anything(),
+      "/vault",
+      "vault-1",
+      sampleItemId,
+      new Uint8Array([5, 5, 5]),
+      { width: 200, height: 100 },
+      { sourceMediaId: "m2", sourceFilename: "photo.png" },
+    );
+    expect(invalidateThumbnailPathCache).toHaveBeenCalledWith(sampleItemId);
+  });
+
+  it("returns non-retryable fail when strict manual cover generation yields null (#1016)", async () => {
+    generateCoverFromMediaPath.mockResolvedValueOnce(null);
+
+    await expect(
+      handler()({
+        id: "job-strict",
+        type: "generateCover",
+        attempts: 0,
+        payload: { ...samplePayload, strict: true },
+      }),
+    ).resolves.toEqual({
+      status: "fail",
+      retryable: false,
+      error:
+        "Не удалось создать обложку: формат файла не поддерживается или файл повреждён",
+    });
+    expect(applyItemCover).not.toHaveBeenCalled();
+  });
+
+  it("succeeds quietly when the source path is gone (ENOENT) (#875)", async () => {
     const enoent = Object.assign(new Error("ENOENT: no such file or directory"), {
       code: "ENOENT",
     });
-    readBinary.mockRejectedValueOnce(enoent);
+    generateCoverFromMediaPath.mockRejectedValueOnce(enoent);
 
     await expect(
       handler()({
@@ -245,16 +313,21 @@ describe("generateCover job (#636 / #640)", () => {
       }),
     ).resolves.toEqual({ status: "ok" });
 
-    expect(readBinary).toHaveBeenCalledWith("/vault/note.media/a.png");
+    expect(generateCoverFromMediaPath).toHaveBeenCalledWith(
+      "/vault/note.media/a.png",
+      "a.png",
+      "image",
+    );
+    expect(readBinary).not.toHaveBeenCalled();
     expect(generateCoverFromMedia).not.toHaveBeenCalled();
     expect(applyItemCover).not.toHaveBeenCalled();
     expect(invalidateThumbnailPathCache).not.toHaveBeenCalled();
     expect(onVaultPresentationChanged).not.toHaveBeenCalled();
   });
 
-  it("still fails when readBinary errors for a non-ENOENT reason", async () => {
+  it("still fails when the path cover errors for a non-ENOENT reason", async () => {
     const eio = Object.assign(new Error("EIO: i/o error"), { code: "EIO" });
-    readBinary.mockRejectedValueOnce(eio);
+    generateCoverFromMediaPath.mockRejectedValueOnce(eio);
 
     await expect(
       handler()({
@@ -279,7 +352,7 @@ describe("generateCover job (#636 / #640)", () => {
       }),
     ).resolves.toEqual({ status: "ok" });
 
-    expect(generateCoverFromMedia).toHaveBeenCalled();
+    expect(generateCoverFromMediaPath).toHaveBeenCalled();
     expect(applyItemCover).not.toHaveBeenCalled();
     expect(invalidateThumbnailPathCache).not.toHaveBeenCalled();
     expect(onVaultPresentationChanged).not.toHaveBeenCalled();
@@ -353,7 +426,7 @@ describe("generateCover job (#636 / #640)", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    generateCoverFromMedia.mockImplementation(async () => {
+    generateCoverFromMediaPath.mockImplementation(async () => {
       await gate;
       return {
         data: new Uint8Array([9]),
@@ -377,7 +450,7 @@ describe("generateCover job (#636 / #640)", () => {
 
     expect(first.deduped).toBe(false);
     expect(second).toEqual({ id: first.id, deduped: true });
-    expect(generateCoverFromMedia).toHaveBeenCalledTimes(1);
+    expect(generateCoverFromMediaPath).toHaveBeenCalledTimes(1);
 
     release();
     await waitFor(async () => (await queue.stats()).succeeded === 1);

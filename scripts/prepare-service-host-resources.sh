@@ -228,6 +228,13 @@ if [[ ! -f "$WORKER_SRC" ]]; then
 fi
 cp -f "$WORKER_SRC" "$HOST_OUT/node-sql-worker.mjs"
 
+SHARP_WORKER_SRC="$ROOT/packages/service/dist/host/node-sharp-worker.mjs"
+if [[ ! -f "$SHARP_WORKER_SRC" ]]; then
+  echo "FAIL: missing sharp worker at $SHARP_WORKER_SRC" >&2
+  exit 1
+fi
+cp -f "$SHARP_WORKER_SRC" "$HOST_OUT/node-sharp-worker.mjs"
+
 OS_NATIVE_SRC="$ROOT/packages/service/dist/host/host_os_native.node"
 if [[ ! -f "$OS_NATIVE_SRC" ]]; then
   echo "FAIL: missing native OS addon at $OS_NATIVE_SRC" >&2
@@ -705,6 +712,10 @@ if [[ ! -f "$HOST_OUT/node_modules/mermaid/dist/mermaid.min.js" ]]; then
 fi
 if [[ ! -f "$HOST_OUT/node-sql-worker.mjs" ]]; then
   echo "FAIL: missing node-sql-worker.mjs next to cli.js" >&2
+  exit 1
+fi
+if [[ ! -f "$HOST_OUT/node-sharp-worker.mjs" ]]; then
+  echo "FAIL: missing node-sharp-worker.mjs next to cli.js" >&2
   exit 1
 fi
 if [[ ! -f "$HOST_OUT/host_os_native.node" ]]; then

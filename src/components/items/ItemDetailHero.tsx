@@ -31,6 +31,7 @@ export function ItemDetailHero({
   const [displayAttrs, setDisplayAttrs] = useState<DerivedImageAttrs | null>(
     null,
   );
+  const [imgFailed, setImgFailed] = useState(false);
   const { expanded, setExpanded } = useDetailHeroExpanded();
   const canPlayLocalVideo =
     Boolean(onPlayLocalVideo) && hero?.kind === "video";
@@ -39,6 +40,7 @@ export function ItemDetailHero({
     let cancelled = false;
     setHero(null);
     setDisplayAttrs(null);
+    setImgFailed(false);
 
     void getUiSession()
       .thumbnails.resolveItemHeroMedia(item)
@@ -63,7 +65,9 @@ export function ItemDetailHero({
     };
   }, [item.id, item.thumbnail, item.updated_at]);
 
-  if (!hero || (!displayAttrs?.src && hero.kind !== "video")) {
+  const hasRenderableImage = Boolean(displayAttrs?.src) && !imgFailed;
+
+  if (!hero || (!hasRenderableImage && hero.kind !== "video")) {
     return null;
   }
 
@@ -74,31 +78,34 @@ export function ItemDetailHero({
   );
   const menuKind = hero.kind === "video" ? "video" : "image";
 
-  const heroImage = displayAttrs?.src ? (
-    expanded ? (
-      <img
-        src={displayAttrs.src}
-        srcSet={displayAttrs.srcSet}
-        sizes={displayAttrs.sizes}
-        alt=""
-        className={itemDetailHeroImgClassName(true)}
-      />
-    ) : (
-      <AspectRatio ratio={16 / 9}>
+  const heroImage =
+    hasRenderableImage && displayAttrs ? (
+      expanded ? (
         <img
           src={displayAttrs.src}
           srcSet={displayAttrs.srcSet}
           sizes={displayAttrs.sizes}
           alt=""
-          className={itemDetailHeroImgClassName(false)}
+          onError={() => setImgFailed(true)}
+          className={itemDetailHeroImgClassName(true)}
         />
+      ) : (
+        <AspectRatio ratio={16 / 9}>
+          <img
+            src={displayAttrs.src}
+            srcSet={displayAttrs.srcSet}
+            sizes={displayAttrs.sizes}
+            alt=""
+            onError={() => setImgFailed(true)}
+            className={itemDetailHeroImgClassName(false)}
+          />
+        </AspectRatio>
+      )
+    ) : (
+      <AspectRatio ratio={16 / 9}>
+        <div className="absolute inset-0 rounded-lg bg-neutral-900" />
       </AspectRatio>
-    )
-  ) : (
-    <AspectRatio ratio={16 / 9}>
-      <div className="absolute inset-0 rounded-lg bg-neutral-900" />
-    </AspectRatio>
-  );
+    );
 
   return (
     <div className="min-w-0">

@@ -251,6 +251,8 @@ export const generateCoverJobPayloadSchema = z.object({
   absolutePath: z.string().min(1),
   filename: z.string().min(1),
   mediaType: z.enum(["image", "video"]),
+  /** True for explicit user "Set as cover" — fail fast without fallback/clear (#1016). */
+  strict: z.boolean().optional(),
 });
 export type GenerateCoverJobPayload = z.infer<
   typeof generateCoverJobPayloadSchema
@@ -262,9 +264,13 @@ export const generateCoverJobType = defineJobType({
 
 /** Stable idempotency key for one media cover candidate (#636 / #875). */
 export function generateCoverIdempotencyKey(
-  payload: Pick<GenerateCoverJobPayload, "vaultId" | "itemId" | "mediaId">,
+  payload: Pick<
+    GenerateCoverJobPayload,
+    "vaultId" | "itemId" | "mediaId" | "strict"
+  >,
 ): string {
-  return `generateCover:${payload.vaultId}:${payload.itemId}:${payload.mediaId}`;
+  const base = `generateCover:${payload.vaultId}:${payload.itemId}:${payload.mediaId}`;
+  return payload.strict ? `${base}:strict` : base;
 }
 
 /**

@@ -8,18 +8,25 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const packageRoot = join(fileURLToPath(new URL(".", import.meta.url)), "..");
-const src = join(packageRoot, "src/host/node-sql-worker.mjs");
-const dest = join(packageRoot, "dist/host/node-sql-worker.mjs");
+const assets = [
+  "node-sql-worker.mjs",
+  "node-sharp-worker.mjs",
+];
 
-if (!existsSync(src)) {
-  throw new Error(`Missing SQLite worker source asset: ${src}`);
+for (const name of assets) {
+  const src = join(packageRoot, "src/host", name);
+  const dest = join(packageRoot, "dist/host", name);
+
+  if (!existsSync(src)) {
+    throw new Error(`Missing host worker source asset: ${src}`);
+  }
+
+  mkdirSync(dirname(dest), { recursive: true });
+  copyFileSync(src, dest);
+
+  if (!existsSync(dest)) {
+    throw new Error(`Failed to publish host worker asset to ${dest}`);
+  }
+
+  console.log(`[copy-host-assets] published ${dest}`);
 }
-
-mkdirSync(dirname(dest), { recursive: true });
-copyFileSync(src, dest);
-
-if (!existsSync(dest)) {
-  throw new Error(`Failed to publish SQLite worker asset to ${dest}`);
-}
-
-console.log(`[copy-host-assets] published ${dest}`);

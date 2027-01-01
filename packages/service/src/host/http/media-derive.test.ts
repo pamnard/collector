@@ -28,6 +28,7 @@ import {
   parseMediaDeriveVersionQuery,
   readOrCreateDerivedWebp,
 } from "./media-derive.js";
+import { ImageDecodeError } from "../sharp-worker-client.js";
 
 describe("media-derive helpers (#882)", () => {
   const dirs: string[] = [];
@@ -452,6 +453,104 @@ describe("handleMediaDerive error boundary (#933)", () => {
       expect(body.ok).toBe(false);
       expect(body.error?.code).toBe("failed");
       expect(body.error?.message).toMatch(/encode boom/);
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
+  });
+
+  it("maps ImageDecodeError to HTTP 415 unsupported_media (#1016)", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "collector-derive-415-"));
+    dirs.push(dataDir);
+    const vaultsRootPath = join(dataDir, "vaults");
+    const mediaDir = join(vaultsRootPath, "v1", "media", "item");
+    mkdirSync(mediaDir, { recursive: true });
+    const sourcePath = join(mediaDir, "bad.svg");
+    writeFileSync(sourcePath, "<svg><broken");
+
+    const token = "test-token-1016";
+    const server = createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      void handleMediaDerive(req, res, url, {
+        expectedToken: token,
+        vaultsRootPath,
+        dataDir,
+        encodeWebp: async () => {
+          throw new ImageDecodeError("Input buffer has corrupt header");
+        },
+      });
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("failed to bind test server");
+      }
+      const res = await fetch(
+        `http://127.0.0.1:${address.port}/media/derive?path=${encodeURIComponent(sourcePath)}&w=128&token=${encodeURIComponent(token)}`,
+      );
+      expect(res.status).toBe(415);
+      const body = (await res.json()) as {
+        ok: boolean;
+        error?: { layer?: string; code?: string; message?: string };
+      };
+      expect(body.ok).toBe(false);
+      expect(body.error?.layer).toBe("domain");
+      expect(body.error?.code).toBe("unsupported_media");
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
+  });
+
+  it("maps transient worker crash/timeout ImageDecodeError to HTTP 503 (#1016)", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "collector-derive-503-"));
+    dirs.push(dataDir);
+    const vaultsRootPath = join(dataDir, "vaults");
+    const mediaDir = join(vaultsRootPath, "v1", "media", "item");
+    mkdirSync(mediaDir, { recursive: true });
+    const sourcePath = join(mediaDir, "ok.png");
+    writeFileSync(sourcePath, "placeholder");
+
+    const token = "test-token-1016-503";
+    const server = createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      void handleMediaDerive(req, res, url, {
+        expectedToken: token,
+        vaultsRootPath,
+        dataDir,
+        encodeWebp: async () => {
+          throw new ImageDecodeError("worker timed out", {
+            reason: "worker_timeout",
+          });
+        },
+      });
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("failed to bind test server");
+      }
+      const res = await fetch(
+        `http://127.0.0.1:${address.port}/media/derive?path=${encodeURIComponent(sourcePath)}&w=128&token=${encodeURIComponent(token)}`,
+      );
+      expect(res.status).toBe(503);
+      const body = (await res.json()) as {
+        ok: boolean;
+        error?: { layer?: string; code?: string };
+      };
+      expect(body.ok).toBe(false);
+      expect(body.error?.layer).toBe("domain");
+      expect(body.error?.code).toBe("failed");
     } finally {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));

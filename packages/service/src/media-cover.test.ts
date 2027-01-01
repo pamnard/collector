@@ -756,4 +756,106 @@ describe("createMediaCoverService", () => {
     });
     expect(await fs.exists(itemCoverPath(vaultPath, itemId))).toBe(true);
   });
+
+  it("resolveItemThumbnailEntries isolates undecodable gallery files without failing sibling items (#1016)", async () => {
+    const { ctx, vault, vaultPath, itemId: badItemId } = await openVault();
+    const goodItemId = `${crypto.randomUUID()}.md`;
+    await upsertItem(ctx, vaultPath, vault.id, {
+      item: {
+        id: goodItemId,
+        vault_id: vault.id,
+        title: "Good item",
+        description: "",
+        content_type: "note",
+        source_type: "manual",
+        metadata: {},
+        properties: {},
+        tag_ids: [],
+        collection_ids: [],
+        folder_path: "",
+        content_revision: 1,
+        word_count: 0,
+        character_count: 0,
+        created_at: new Date().toISOString(),
+        updated_at: "2026-01-01T00:00:00.000Z",
+      },
+    });
+    await applyItemCover(
+      ctx,
+      vaultPath,
+      vault.id,
+      goodItemId,
+      await tinyWebp(80, 60),
+      { width: 80, height: 60 },
+    );
+
+    // Attach undecodable BMP / corrupt SVG to badItemId (no cover.webp written).
+    const { service } = createService({ ctx, vault, vaultPath });
+    await service.attachMediaFiles(badItemId, [
+      {
+        name: "broken.svg",
+        bytes: new TextEncoder().encode(
+          '<svg xmlns="http://www.w3.org/2000/svg"><rect>',
+        ),
+      },
+    ]);
+
+    const badItem = await readItemFile(fs, vaultPath, badItemId, vault.id);
+    const goodItem = await readItemFile(fs, vaultPath, goodItemId, vault.id);
+
+    const entries = await service.resolveItemThumbnailEntries([
+      badItem,
+      goodItem,
+    ]);
+
+    expect(entries.get(badItemId)).toEqual({ path: null, size: null });
+    expect(await fs.exists(itemCoverSizePath(vaultPath, badItemId))).toBe(
+      false,
+    );
+    expect(entries.get(goodItemId)).toEqual({
+      path: itemCoverPath(vaultPath, goodItemId),
+      size: { width: 80, height: 60 },
+    });
+  });
+
+  it("resolveItemThumbnailEntries does not cache null on transient worker crash/timeout (#1016)", async () => {
+    const { ctx, vault, vaultPath, itemId } = await openVault();
+    await applyItemCover(
+      ctx,
+      vaultPath,
+      vault.id,
+      itemId,
+      await tinyWebp(64, 48),
+      { width: 64, height: 48 },
+    );
+    await fs.remove(itemCoverSizePath(vaultPath, itemId));
+    const item = await readItemFile(fs, vaultPath, itemId, vault.id);
+    const { ImageDecodeError } = await import("./host/sharp-worker-client.js");
+
+    let failOnce = true;
+    const { service } = createService({
+      ctx,
+      vault,
+      vaultPath,
+      readCoverPixelSize: async (absolutePath) => {
+        if (failOnce) {
+          failOnce = false;
+          throw new ImageDecodeError("worker crashed", {
+            reason: "worker_crashed",
+          });
+        }
+        return readCoverPixelSize(absolutePath);
+      },
+    });
+
+    await expect(
+      service.resolveItemThumbnailEntries([item]),
+    ).rejects.toThrow(/worker crashed/);
+
+    const recovered = await service.resolveItemThumbnailEntries([item]);
+    expect(recovered.get(itemId)).toEqual({
+      path: itemCoverPath(vaultPath, itemId),
+      size: { width: 64, height: 48 },
+    });
+  });
 });

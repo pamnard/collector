@@ -84,10 +84,7 @@ function shouldSkipMediaDirEntry(name: string): boolean {
   return SKIP_MEDIA_DIR_NAMES.has(name);
 }
 
-function createdAtFromMtime(mtimeMs: number | null): string {
-  if (mtimeMs == null) {
-    throw new Error("Media file stat missing mtimeMs");
-  }
+function createdAtFromMtime(mtimeMs: number): string {
   return new Date(mtimeMs).toISOString();
 }
 
@@ -115,6 +112,10 @@ export async function listMediaFiles(
     const mediaId = attached ? attached[1]! : bareMediaFileId(itemRelativePath, name);
     const filename = attached ? attached[2]! : name;
     const { mtimeMs } = await fs.stat(absolute);
+    // Broken symlink or vanished entry mid-scan must not abort listing (#1016).
+    if (mtimeMs == null) {
+      continue;
+    }
 
     files.push({
       id: mediaId,
