@@ -54,13 +54,7 @@ jobs:
           done
           echo "npm ci failed after retries" >&2
           exit 1
-      - name: Install ffmpeg for media tests
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
       - name: Run unit tests
-        env:
-          COLLECTOR_FFMPEG: /usr/bin/ffmpeg
         run: npm test
 
   clippy:
@@ -108,6 +102,18 @@ jobs:
             xdg-utils \
             webp-pixbuf-loader
       - run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  cargo-test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib host_runtime
 
   test-startup:
     runs-on: ubuntu-22.04
