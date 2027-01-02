@@ -80,6 +80,7 @@ typedef BOOL(WINAPI* fn_OpenThreadToken)(HANDLE, DWORD, BOOL, PHANDLE);
 typedef BOOL(WINAPI* fn_OpenProcessToken)(HANDLE, DWORD, PHANDLE);
 typedef BOOL(WINAPI* fn_GetTokenInformation)(HANDLE, TOKEN_INFORMATION_CLASS, LPVOID, DWORD, PDWORD);
 typedef BOOL(WINAPI* fn_EqualSid)(PSID, PSID);
+typedef intptr_t(__cdecl* fn_get_osfhandle)(int);
 
 static fn_napi_define_properties p_napi_define_properties = NULL;
 static fn_napi_get_cb_info p_napi_get_cb_info = NULL;
@@ -94,6 +95,7 @@ static fn_OpenThreadToken p_OpenThreadToken = NULL;
 static fn_OpenProcessToken p_OpenProcessToken = NULL;
 static fn_GetTokenInformation p_GetTokenInformation = NULL;
 static fn_EqualSid p_EqualSid = NULL;
+static fn_get_osfhandle p_ucrt_get_osfhandle = NULL;
 
 static int resolve_napi_symbols(void) {
   if (p_napi_define_properties != NULL) {
@@ -118,6 +120,11 @@ static int resolve_napi_symbols(void) {
     p_OpenProcessToken = (fn_OpenProcessToken)GetProcAddress(advapi, "OpenProcessToken");
     p_GetTokenInformation = (fn_GetTokenInformation)GetProcAddress(advapi, "GetTokenInformation");
     p_EqualSid = (fn_EqualSid)GetProcAddress(advapi, "EqualSid");
+  }
+
+  HMODULE ucrt = GetModuleHandleW(L"ucrtbase.dll");
+  if (ucrt) {
+    p_ucrt_get_osfhandle = (fn_get_osfhandle)GetProcAddress(ucrt, "_get_osfhandle");
   }
 
   return p_napi_define_properties && p_napi_get_cb_info && p_napi_get_value_int32 &&
@@ -167,6 +174,15 @@ static int read_fd_arg(napi_env env, napi_callback_info info, int32_t* out_fd) {
   return 1;
 }
 
+#ifdef _WIN32
+static HANDLE win_get_osfhandle(int fd) {
+  if (p_ucrt_get_osfhandle) {
+    return (HANDLE)p_ucrt_get_osfhandle(fd);
+  }
+  return (HANDLE)_get_osfhandle(fd);
+}
+#endif
+
 static napi_value js_try_lock_exclusive(napi_env env, napi_callback_info info) {
   int32_t fd = -1;
   if (!read_fd_arg(env, info, &fd)) {
@@ -175,7 +191,7 @@ static napi_value js_try_lock_exclusive(napi_env env, napi_callback_info info) {
 
   int acquired = 0;
 #ifdef _WIN32
-  HANDLE handle = (HANDLE)_get_osfhandle(fd);
+  HANDLE handle = win_get_osfhandle(fd);
   if (handle == INVALID_HANDLE_VALUE) {
     napi_throw_error(env, "ERR_INVALID_FD", "_get_osfhandle failed");
     return NULL;
@@ -221,7 +237,7 @@ static napi_value js_unlock_file(napi_env env, napi_callback_info info) {
   }
 
 #ifdef _WIN32
-  HANDLE handle = (HANDLE)_get_osfhandle(fd);
+  HANDLE handle = win_get_osfhandle(fd);
   if (handle != INVALID_HANDLE_VALUE) {
     OVERLAPPED ov;
     ZeroMemory(&ov, sizeof(ov));
@@ -247,7 +263,7 @@ static napi_value js_is_pipe_client_same_user(napi_env env, napi_callback_info i
 #ifdef _WIN32
   if (p_ImpersonateNamedPipeClient && p_RevertToSelf && p_OpenThreadToken &&
       p_OpenProcessToken && p_GetTokenInformation && p_EqualSid) {
-    HANDLE pipe = (HANDLE)_get_osfhandle(fd);
+    HANDLE pipe = win_get_osfhandle(fd);
     HANDLE clientToken = NULL;
     HANDLE selfToken = NULL;
     if (pipe != INVALID_HANDLE_VALUE && p_ImpersonateNamedPipeClient(pipe)) {
