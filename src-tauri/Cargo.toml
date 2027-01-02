@@ -1,6 +1,6 @@
 [package]
 name = "collector"
-version = "0.1.45"
+version = "0.1.46"
 description = "Offline-first desktop vault for articles, images, videos, notes, and bookmarks"
 authors = ["pamnard"]
 license = "MIT"
@@ -31,6 +31,7 @@ ureq = "2"
 tauri-plugin-clipboard-manager = "2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
 url = "2"
+dunce = "1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

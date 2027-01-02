@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 const PACKAGED_HOST_DIR: &str = "collector-service-host";
+const VERBATIM_PREFIX: &[u8] = br"\\?\";
 const NODE_SQL_WORKER: &str = "node-sql-worker.mjs";
 const NODE_SHARP_WORKER: &str = "node-sharp-worker.mjs";
 const HOST_OS_NATIVE: &str = "host_os_native.node";
@@ -48,6 +49,8 @@ pub struct ProfileDirs {
 pub enum HostRuntimeError {
     #[error("packaged host directory exists but required file is missing: {0}")]
     MissingPackagedFile(PathBuf),
+    #[error("packaged host root cannot be converted from a verbatim path: {0}")]
+    UnsupportedPackagedPath(PathBuf),
     #[error("development host CLI is missing: {0}")]
     MissingDevHostCli(PathBuf),
     #[error("development MCP CLI is missing: {0}")]
@@ -66,6 +69,17 @@ pub fn find_packaged_host_in_roots(
     roots: &[PathBuf],
 ) -> Result<Option<PackagedHostRuntime>, HostRuntimeError> {
     for root in roots {
+        // Node cannot resolve a main module given as a Windows verbatim path.
+        let root = dunce::simplified(root);
+        if root
+            .as_os_str()
+            .as_encoded_bytes()
+            .starts_with(VERBATIM_PREFIX)
+        {
+            return Err(HostRuntimeError::UnsupportedPackagedPath(
+                root.to_path_buf(),
+            ));
+        }
         let direct = root.join(PACKAGED_HOST_DIR);
         let nested = root.join("resources").join(PACKAGED_HOST_DIR);
         for host_dir in [direct, nested] {
@@ -470,6 +484,46 @@ mod tests {
             fs::write(host_dir.join("bin").join("ffmpeg"), b"ff")?;
         }
         Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn strips_verbatim_prefix_from_packaged_host_paths() -> Result<(), Box<dyn std::error::Error>> {
+        let root = tempdir()?;
+        create_packaged_host(&root.path().join(PACKAGED_HOST_DIR))?;
+        let verbatim = fs::canonicalize(root.path())?;
+        assert!(verbatim
+            .as_os_str()
+            .as_encoded_bytes()
+            .starts_with(VERBATIM_PREFIX));
+
+        let runtime =
+            find_packaged_host_in_roots(&[verbatim])?.ok_or("packaged host was not found")?;
+
+        for path in [&runtime.node_cli, &runtime.node_bin, &runtime.mcp_command] {
+            assert!(
+                !path
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .starts_with(VERBATIM_PREFIX),
+                "{}",
+                path.display()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_verbatim_root_that_cannot_be_simplified() {
+        let root = PathBuf::from(r"\\?\UNC\server\share\collector");
+
+        let error = find_packaged_host_in_roots(std::slice::from_ref(&root))
+            .expect_err("unsimplifiable verbatim root must be an error");
+
+        assert!(matches!(
+            error,
+            HostRuntimeError::UnsupportedPackagedPath(path) if path == root
+        ));
     }
 
     #[test]

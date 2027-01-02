@@ -1,7 +1,7 @@
 {
   "name": "collector",
   "private": true,
-  "version": "0.1.45",
+  "version": "0.1.46",
   "description": "Offline-first desktop vault for saving and organizing articles, images, videos, notes, and bookmarks",
   "license": "MIT",
   "homepage": "https://github.com/pamnard/collector",
