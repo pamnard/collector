@@ -124,11 +124,19 @@ if [[ ! -x "$NODE_EXTRACT/bin/${NODE_BIN_NAME}" && ! -f "$NODE_EXTRACT/${NODE_BI
   mkdir -p "$NODE_EXTRACT"
   if [[ "$IS_WIN" -eq 1 ]]; then
     # Windows runners lack unzip; Git Bash tar is GNU and does not read .zip.
-    # PowerShell Expand-Archive needs Win32 paths (cygpath).
+    # Windows System32/tar.exe is bsdtar (libarchive) and extracts .zip directly.
+    if [[ -z "${SYSTEMROOT:-}" ]]; then
+      echo "FAIL: SYSTEMROOT is not set; cannot locate Windows System32/tar.exe" >&2
+      exit 1
+    fi
+    WIN_TAR="$(cygpath -u "$SYSTEMROOT")/System32/tar.exe"
+    if [[ ! -f "$WIN_TAR" || ! -x "$WIN_TAR" ]]; then
+      echo "FAIL: Windows tar.exe missing at $WIN_TAR" >&2
+      exit 1
+    fi
     ARCHIVE_WIN="$(cygpath -w "$NODE_CACHE_DIR/${NODE_ARCHIVE}")"
     EXTRACT_WIN="$(cygpath -w "$NODE_EXTRACT")"
-    powershell.exe -NoProfile -Command \
-      "Expand-Archive -LiteralPath '${ARCHIVE_WIN}' -DestinationPath '${EXTRACT_WIN}' -Force"
+    "$WIN_TAR" -xf "$ARCHIVE_WIN" -C "$EXTRACT_WIN"
     # zip layout: node-vVER-win-x64/node.exe
     INNER="$(find "$NODE_EXTRACT" -maxdepth 2 -name "$NODE_BIN_NAME" | head -1)"
     if [[ -z "$INNER" ]]; then
