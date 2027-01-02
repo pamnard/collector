@@ -58,6 +58,15 @@ pub struct HostSupervisor {
     stop_completed: bool,
 }
 
+/// A console child of the GUI app would otherwise open its own console window.
+#[cfg(windows)]
+fn hide_console_window(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
 impl HostSupervisor {
     pub fn spawn(
         node_bin: &Path,
@@ -96,6 +105,8 @@ impl HostSupervisor {
         if let Some(cli_dir) = node_cli.parent() {
             cmd.current_dir(cli_dir);
         }
+        #[cfg(windows)]
+        hide_console_window(&mut cmd);
         let mut child = cmd.spawn()?;
 
         let mut child_stdin = match child.stdin.take() {
@@ -460,6 +471,76 @@ fn signal_sigterm(pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn host_child_gets_no_console_window() -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::windows::process::CommandExt;
+
+        const ROLE_ENV: &str = "COLLECTOR_TEST_CONSOLE_ROLE";
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const NO_WINDOW: &str = "console-window=none";
+        const HAS_WINDOW: &str = "console-window=present";
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetConsoleWindow() -> *mut std::ffi::c_void;
+        }
+
+        fn rerun(role: &str) -> std::io::Result<Command> {
+            let mut cmd = Command::new(std::env::current_exe()?);
+            cmd.args([
+                "--exact",
+                "host_supervisor::tests::host_child_gets_no_console_window",
+                "--nocapture",
+            ])
+            .env(ROLE_ENV, role);
+            Ok(cmd)
+        }
+
+        fn output_of(cmd: &mut Command) -> Result<String, Box<dyn std::error::Error>> {
+            let output = cmd.output()?;
+            let stdout = String::from_utf8(output.stdout)?;
+            if !output.status.success() {
+                return Err(format!(
+                    "console probe failed ({}): {stdout}{}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr)
+                )
+                .into());
+            }
+            Ok(stdout)
+        }
+
+        // SAFETY: GetConsoleWindow takes no arguments and has no preconditions.
+        let has_window = !unsafe { GetConsoleWindow() }.is_null();
+        let report = if has_window { HAS_WINDOW } else { NO_WINDOW };
+
+        match std::env::var(ROLE_ENV).as_deref() {
+            Ok("child") => println!("{report}"),
+            Ok("parent") => {
+                assert!(!has_window, "detached parent must have no console");
+                let mut child = rerun("child")?;
+                hide_console_window(&mut child);
+                println!("{}", output_of(&mut child)?);
+            }
+            Ok(other) => return Err(format!("unknown console probe role: {other}").into()),
+            Err(std::env::VarError::NotUnicode(value)) => {
+                return Err(format!("invalid console probe role: {value:?}").into());
+            }
+            Err(std::env::VarError::NotPresent) => {
+                // A detached parent has no console, like the GUI collector.exe.
+                let mut parent = rerun("parent")?;
+                parent.creation_flags(DETACHED_PROCESS);
+                let stdout = output_of(&mut parent)?;
+                assert!(
+                    stdout.contains(NO_WINDOW),
+                    "host child must start without a console window: {stdout}"
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn generates_distinct_64_char_hex_tokens() -> Result<(), Box<dyn std::error::Error>> {

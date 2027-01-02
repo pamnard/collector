@@ -113,7 +113,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib host_runtime
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- host_runtime host_supervisor
 
   test-startup:
     runs-on: ubuntu-22.04
