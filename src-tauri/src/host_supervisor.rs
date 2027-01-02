@@ -58,8 +58,14 @@ pub struct HostSupervisor {
     stop_completed: bool,
 }
 
+/// A console child of the GUI app would otherwise open its own console window.
 #[cfg(windows)]
-fn hide_console_window(_cmd: &mut Command) {}
+fn hide_console_window(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
 
 impl HostSupervisor {
     pub fn spawn(
