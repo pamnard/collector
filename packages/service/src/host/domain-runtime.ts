@@ -13,6 +13,8 @@ import {
 } from "@collector/core";
 import { NodeFileSystemAdapter } from "@collector/core/node";
 import {
+  refreshEmbeddingsJobPayloadSchema,
+  refreshEmbeddingsJobType,
   type AppLocale,
   type CollectorProfileLayout,
 } from "@collector/shared";
@@ -268,6 +270,7 @@ export function createServiceDomainRuntime(
   const itemEmbeddings = createItemEmbeddingsService({
     getDb: requireSqlSession,
     cacheDir: join(dataDir, "transformers-cache"),
+    ...options.embeddings,
     resolveActiveVaultId: () =>
       vaultsHolder.current?.getActiveVaultEntry()?.meta.id ?? null,
   });
@@ -278,6 +281,16 @@ export function createServiceDomainRuntime(
   ): Promise<void> {
     if (inputs.length === 0) {
       return;
+    }
+    // The index stays the source of truth: reconcile picks these items up
+    // once the model is installed.
+    if (!itemEmbeddings.model.isReady()) {
+      await itemEmbeddings.deferRefresh(inputs);
+      // The model may have become ready meanwhile; its catch-up tick could
+      // already have passed, so enqueue normally in that case.
+      if (!itemEmbeddings.model.isReady()) {
+        return;
+      }
     }
     await enqueueRefreshEmbeddings(requireJobs(), { vaultId, inputs });
   }
@@ -637,6 +650,7 @@ export function createServiceDomainRuntime(
   });
   embeddingReconcile = createEmbeddingReconcileScheduler({
     isHealthy: () => indexBoot.isHealthy() && !runtimeClosed,
+    isModelReady: () => itemEmbeddings.model.isReady(),
     resolveActiveVaultId: () =>
       vaultsHolder.current?.getActiveVaultEntry()?.meta.id ?? null,
     getDb: requireSqlSession,
@@ -646,14 +660,33 @@ export function createServiceDomainRuntime(
       void derivedCatchUpRefresher.refresh();
     },
   });
+  itemEmbeddings.model.onReady(() => embeddingReconcile.wake());
 
   return {
     dataDir,
     async open() {
       await indexBoot.open();
       if (!jobsQueue) {
+        // Resolves after the on-disk check; downloading continues in background.
+        await itemEmbeddings.model.start();
         jobsQueue = await createJobQueue({
           dbPath: jobsDbPath,
+          ...(itemEmbeddings.model.isReady()
+            ? {}
+            : {
+                cancelActiveOnOpen: {
+                  type: refreshEmbeddingsJobType.id,
+                  onCancel: async (leftover) => {
+                    await ensureInitialized();
+                    for (const job of leftover) {
+                      const payload = refreshEmbeddingsJobPayloadSchema.parse(
+                        JSON.parse(job.payload_json),
+                      );
+                      await itemEmbeddings.deferRefresh(payload.inputs);
+                    }
+                  },
+                },
+              }),
           registry: createHostJobRegistry(),
           onPermanentFailure: (info) => {
             jobPermanentFailure.notify(info);
@@ -673,6 +706,7 @@ export function createServiceDomainRuntime(
       runtimeClosed = true;
       derivedCatchUpRefresher.dispose();
       embeddingReconcile.dispose();
+      await itemEmbeddings.model.stop();
       vaultLayoutGuard.dispose();
       syncPluginWake.dispose();
       await Promise.allSettled([...vaultSyncController.vaultSyncPromises.values()]);

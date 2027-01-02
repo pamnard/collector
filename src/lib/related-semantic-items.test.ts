@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import type { FindSimilarItemsResult, SimilarItemHit } from "@collector/api";
 import type { ItemFile } from "@collector/shared";
 import { buildHostMediaDeriveUrl } from "@collector/shared";
 import { relatedTeaserFromItem } from "./related-teaser";
@@ -7,6 +8,11 @@ import {
   clearHostMediaCredentials,
   setHostMediaCredentials,
 } from "../utils/asset-src";
+
+const ready = (hits: SimilarItemHit[]): FindSimilarItemsResult => ({
+  status: "ready",
+  hits,
+});
 
 describe("relatedTeaserFromItem", () => {
   it("stores a display cover path and measured form", () => {
@@ -57,8 +63,25 @@ describe("loadRelatedSemanticTeasers", () => {
     clearHostMediaCredentials();
   });
 
+  it("returns null without hydrating while the model is not ready", async () => {
+    const result = await loadRelatedSemanticTeasers({
+      currentItemId: "self.md",
+      size: 2,
+      findSimilarItems: async () => ({
+        status: "unavailable",
+        reason: "model-not-ready",
+      }),
+      hydrate: async function* () {
+        throw new Error("hydrate must not run");
+      },
+      resolveThumbnailPaths: async () => new Map(),
+      probeCoverImageForm: async () => null,
+    });
+    expect(result).toBeNull();
+  });
+
   it("returns null when similar hits are empty", async () => {
-    const findSimilarItems = vi.fn(async () => []);
+    const findSimilarItems = vi.fn(async () => ready([]));
     const result = await loadRelatedSemanticTeasers({
       currentItemId: "self.md",
       size: 2,
@@ -93,10 +116,10 @@ describe("loadRelatedSemanticTeasers", () => {
       return "portrait" as const;
     });
 
-    const findSimilarItems = vi.fn(async () => [
+    const findSimilarItems = vi.fn(async () => ready([
       { id: "a.md", score: 0.9 },
       { id: "b.md", score: 0.5 },
-    ]);
+    ]));
 
     const ok = await loadRelatedSemanticTeasers({
       currentItemId: "self.md",
@@ -157,10 +180,10 @@ describe("loadRelatedSemanticTeasers", () => {
     const bad = await loadRelatedSemanticTeasers({
       currentItemId: "self.md",
       size: 2,
-      findSimilarItems: async () => [
+      findSimilarItems: async () => ready([
         { id: "a.md", score: 0.9 },
         { id: "missing.md", score: 0.4 },
-      ],
+      ]),
       hydrate,
       resolveThumbnailPaths: async () => new Map(),
       probeCoverImageForm: async () => null,
@@ -190,7 +213,7 @@ describe("loadRelatedSemanticTeasers", () => {
     const ok = await loadRelatedSemanticTeasers({
       currentItemId: "self.md",
       size: 1,
-      findSimilarItems: async () => [{ id: "yt.md", score: 0.9 }],
+      findSimilarItems: async () => ready([{ id: "yt.md", score: 0.9 }]),
       hydrate,
       resolveThumbnailPaths: async () => new Map([["yt.md", null]]),
       probeCoverImageForm: probe,
@@ -216,10 +239,10 @@ describe("loadRelatedSemanticTeasers", () => {
       size: 2,
       findSimilarItems: async () => {
         controller.abort();
-        return [
+        return ready([
           { id: "a.md", score: 0.9 },
           { id: "b.md", score: 0.5 },
-        ];
+        ]);
       },
       hydrate: async function* () {
         throw new Error("hydrate must not run after abort");

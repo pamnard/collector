@@ -46,6 +46,8 @@ type SqlDb = SqlExecutor & SqlReader;
 
 export interface EmbeddingReconcileSchedulerDeps {
   isHealthy: () => boolean;
+  /** Ticks are skipped until the embedding model is installed locally. */
+  isModelReady: () => boolean;
   resolveActiveVaultId: () => string | null;
   getDb: () => SqlDb;
   getModelId: () => string;
@@ -123,6 +125,8 @@ export function createEmbeddingReconcileScheduler(
   let timer: ReturnType<typeof setInterval> | null = null;
   let catchUpTimer: ReturnType<typeof setTimeout> | null = null;
   let tickInFlight = false;
+  /** A wake() that arrived mid-tick re-runs once the tick settles. */
+  let wakePending = false;
   let catchUpActive = false;
   /** Keyset cursor: advance past consumed ids so permanent fails cannot HOL-block. */
   let scanAfterItemId: string | undefined;
@@ -228,7 +232,7 @@ export function createEmbeddingReconcileScheduler(
   }
 
   async function runTick(): Promise<EmbeddingReconcileTickLog | null> {
-    if (disposed || !deps.isHealthy()) {
+    if (disposed || !deps.isHealthy() || !deps.isModelReady()) {
       catchUpActive = false;
       return null;
     }
@@ -287,12 +291,20 @@ export function createEmbeddingReconcileScheduler(
         catchUpActive = false;
       } finally {
         tickInFlight = false;
+        if (wakePending) {
+          wakePending = false;
+          wake();
+        }
       }
     })();
   };
 
   function publicWake(): void {
     if (disposed || timer === null) {
+      return;
+    }
+    if (tickInFlight) {
+      wakePending = true;
       return;
     }
     wake();

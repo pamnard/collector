@@ -18,7 +18,7 @@ import {
   type OutboundTextLink,
   type UserEdgeNeighbor,
   type SearchItemsResult,
-  type SimilarItemHit,
+  type FindSimilarItemsResult,
   type FolderMoveSuggestion,
   type UpdateItemInput,
   type WantedLinkResolveStatus,
@@ -155,7 +155,7 @@ export interface ItemsSearchServiceDeps {
   findSimilarItems: (
     itemId: string,
     limit: number,
-  ) => Promise<SimilarItemHit[]>;
+  ) => Promise<FindSimilarItemsResult>;
   suggestItemFolderMoves: (
     itemId: string,
     limit: number,
@@ -209,7 +209,7 @@ export interface ItemsSearchService {
   findSimilarItems(
     itemId: string,
     limit: number,
-  ): Promise<SimilarItemHit[]>;
+  ): Promise<FindSimilarItemsResult>;
   suggestItemFolderMoves(
     itemId: string,
     limit: number,

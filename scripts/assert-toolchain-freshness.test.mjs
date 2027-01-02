@@ -173,6 +173,13 @@ describe("toolchain freshness and metadata guard", () => {
     const rev = /EMBEDDING_MODEL_REVISION\s*=\s*\n\s*"([^"]+)"/.exec(constants);
     assert.ok(rev, "EMBEDDING_MODEL_REVISION must be a string literal");
     assert.equal(rev[1], pins.embeddingModel.revision);
+    const manifest = readFileSync(
+      join(root, "packages/service/src/embeddings/embedding-model-manifest.ts"),
+      "utf8",
+    );
+    const manifestRev = /EMBEDDING_MANIFEST_REVISION\s*=\s*\n\s*"([^"]+)"/.exec(manifest);
+    assert.ok(manifestRev, "EMBEDDING_MANIFEST_REVISION must be a string literal");
+    assert.equal(manifestRev[1], pins.embeddingModel.revision);
   });
 
   it("toolchain fetch scripts load host-toolchain-pins without hardcoded yt-dlp dates", () => {

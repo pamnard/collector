@@ -29,6 +29,7 @@ export type {
   ResolvedTextLink,
   SearchItemsResult,
   SimilarItemHit,
+  FindSimilarItemsResult,
   FolderMoveSuggestion,
   UserEdgeNeighbor,
   WantedLinkKind,

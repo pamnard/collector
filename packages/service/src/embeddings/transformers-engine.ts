@@ -1,8 +1,7 @@
-import { mkdir } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import {
   EMBEDDING_DIMS,
   EMBEDDING_MODEL_ID,
-  EMBEDDING_MODEL_REVISION,
   type EmbeddingEngine,
 } from "@collector/core";
 
@@ -15,8 +14,8 @@ type FeatureExtractionPipeline = (
 ) => Promise<{ data: Float32Array | number[] } | Float32Array>;
 
 export type TransformersEmbeddingEngineOptions = {
-  /** Writable directory for Hugging Face model weights (must not be AppImage squashfs). */
-  cacheDir: string;
+  /** Verified local model directory; must throw while the model is not ready. */
+  requireModelDir: () => string;
 };
 
 function tensorData(
@@ -33,39 +32,39 @@ function tensorData(
 
 /**
  * Local Transformers.js engine for paraphrase-multilingual-MiniLM-L12-v2 (#413).
- * Lazy-loads weights on first encode into a caller-provided writable cacheDir.
+ * Reads only files installed by the embedding model manager; never downloads.
  */
 export class TransformersEmbeddingEngine implements EmbeddingEngine {
   readonly modelId = EMBEDDING_MODEL_ID;
   readonly dims = EMBEDDING_DIMS;
 
-  private readonly cacheDir: string;
+  private readonly requireModelDir: () => string;
   private pipelinePromise: Promise<FeatureExtractionPipeline> | null = null;
 
   constructor(options: TransformersEmbeddingEngineOptions) {
-    const trimmed = options.cacheDir.trim();
-    if (!trimmed) {
-      throw new Error(
-        "TransformersEmbeddingEngine requires a non-empty cacheDir",
-      );
-    }
-    this.cacheDir = trimmed;
+    this.requireModelDir = options.requireModelDir;
   }
 
-  private async getPipeline(): Promise<FeatureExtractionPipeline> {
+  private async getPipeline(
+    modelDir: string,
+  ): Promise<FeatureExtractionPipeline> {
     if (!this.pipelinePromise) {
       this.pipelinePromise = (async () => {
-        await mkdir(this.cacheDir, { recursive: true });
         const { env, pipeline } = await import("@huggingface/transformers");
-        env.cacheDir = this.cacheDir;
-        // Packaged AppImage resources are read-only; never probe /models next to the bundle.
-        env.allowLocalModels = false;
-        return (await pipeline("feature-extraction", this.modelId, {
-          cache_dir: this.cacheDir,
-          revision: EMBEDDING_MODEL_REVISION,
+        env.allowRemoteModels = false;
+        env.allowLocalModels = true;
+        env.useFSCache = false;
+        env.localModelPath = dirname(modelDir);
+        return (await pipeline("feature-extraction", basename(modelDir), {
+          dtype: "fp32",
+          local_files_only: true,
         })) as FeatureExtractionPipeline;
       })().catch((error: unknown) => {
-        // Allow a later encode to retry after transient download/mkdir failure.
+        console.error("[embeddings] local model load failed", {
+          modelDir,
+          error,
+        });
+        // Allow a later encode to retry after a load failure.
         this.pipelinePromise = null;
         throw error;
       });
@@ -83,7 +82,7 @@ export class TransformersEmbeddingEngine implements EmbeddingEngine {
       }
     }
 
-    const extractor = await this.getPipeline();
+    const extractor = await this.getPipeline(this.requireModelDir());
     const out: Float32Array[] = [];
 
     for (

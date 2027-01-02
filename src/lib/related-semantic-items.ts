@@ -1,4 +1,4 @@
-import type { SimilarItemHit } from "@collector/api";
+import type { FindSimilarItemsResult } from "@collector/api";
 import type { ItemFile } from "@collector/shared";
 import { collectHydratedItems } from "./dashboard-display";
 import { rememberItems } from "./item-known-preview";
@@ -14,7 +14,7 @@ import { buildDerivedImageAttrs } from "../utils/derived-image-src";
 export type RelatedSemanticFindSimilar = (
   itemId: string,
   limit: number,
-) => Promise<SimilarItemHit[]>;
+) => Promise<FindSimilarItemsResult>;
 
 export type RelatedSemanticHydrate = (
   ids: string[],
@@ -31,7 +31,7 @@ const RELATED_FORM_PROBE_SLOT_CSS_PX =
 
 /**
  * Load ranked semantic teasers for the item detail panel (#414).
- * Returns `null` when there are no hits, hydrate shortfall, or abort.
+ * Returns `null` when the model is not ready, there are no hits, hydrate shortfall, or abort.
  * Cover paths stay absolute vault paths; display uses `/media/derive` (#879).
  */
 export async function loadRelatedSemanticTeasers(options: {
@@ -48,8 +48,18 @@ export async function loadRelatedSemanticTeasers(options: {
     throw new Error("related semantic size must be positive");
   }
 
-  const hits = await options.findSimilarItems(options.currentItemId, size);
-  if (options.signal?.aborted || hits.length === 0) {
+  const result = await options.findSimilarItems(options.currentItemId, size);
+  if (options.signal?.aborted) {
+    return null;
+  }
+  if (result.status === "unavailable") {
+    return null;
+  }
+  if (result.status !== "ready") {
+    throw new Error(`unexpected findSimilarItems result: ${JSON.stringify(result)}`);
+  }
+  const { hits } = result;
+  if (hits.length === 0) {
     return null;
   }
 

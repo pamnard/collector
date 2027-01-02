@@ -54,6 +54,11 @@ export interface ServiceDomainRuntime {
 }
 
 export interface ServiceDomainRuntimeOptions {
+  /** Test seam: replaces the embedding engine and its model installer. */
+  embeddings?: {
+    engine: import("@collector/core").EmbeddingEngine;
+    model: import("../../embeddings/embedding-model-manager.js").EmbeddingModelManager;
+  };
   /** Build-time wake policies (#31). Default: none registered. */
   wakePolicies?: Record<string, import("../../sync-plugin-wake.js").SyncPluginWakePolicy>;
 }

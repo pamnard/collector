@@ -240,6 +240,25 @@ describe("planEmbeddingReconcileTick (#742)", () => {
     expect(result.nextAfterItemId).toBeNull();
   });
 
+  it("enqueues when stored content_revision differs from the item", async () => {
+    const sql = await openDb();
+    await insertItem({ id: "a.md", title: "Edited", contentRevision: 3 });
+    await insertItem({ id: "b.md", title: "Current", contentRevision: 2 });
+    await putVector("a.md", EMBEDDING_MODEL_ID, 2);
+    await putVector("b.md", EMBEDDING_MODEL_ID, 2);
+
+    const result = await planEmbeddingReconcileTick(sql, {
+      vaultId: "v1",
+      modelId: EMBEDDING_MODEL_ID,
+      batchSize: 50,
+      scanLimit: 200,
+    });
+
+    expect(result.inputs.map((i) => [i.itemId, i.contentRevision])).toEqual([
+      ["a.md", 3],
+    ]);
+  });
+
   it("enqueues when stored model_id differs from current engine", async () => {
     const sql = await openDb();
     await insertItem({

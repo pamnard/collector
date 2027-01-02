@@ -63,7 +63,8 @@ export function buildEmbeddingReconcileCandidateSql(
      FROM items i
      LEFT JOIN item_embeddings e ON e.item_id = i.id
      WHERE i.vault_id = ?
-       AND (e.item_id IS NULL OR e.model_id != ?)
+       AND (e.item_id IS NULL OR e.model_id != ?
+            OR e.content_revision != i.content_revision)
        AND LENGTH(TRIM(i.title)) >= ?
        ${afterClause}
      ORDER BY i.id ASC
@@ -71,7 +72,7 @@ export function buildEmbeddingReconcileCandidateSql(
 }
 
 /**
- * Select index items missing an embedding (or stale model_id) that have enough
+ * Select index items missing an embedding (or stale model_id / content_revision) that have enough
  * signal for buildEmbedText, for a bounded refreshEmbeddings enqueue (#742).
  *
  * Signal is filtered in SQL *before* LIMIT so empty-title rows cannot fill the
