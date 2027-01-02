@@ -1,0 +1,44 @@
+name: Windows check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          # Pin to Node 22: bundled host + better-sqlite3 native build.
+          node-version: "22"
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+          shared-key: build-tauri
+          save-if: false
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Test Windows host runtime and supervisor
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- host_runtime host_supervisor
+
+      - name: Build Tauri app without bundling
+        shell: cmd
+        run: npm run tauri build -- --no-bundle
+
+      - name: Smoke test Windows app startup
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./scripts/smoke-windows-startup.ps1
