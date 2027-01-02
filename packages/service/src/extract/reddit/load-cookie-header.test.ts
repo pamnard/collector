@@ -76,4 +76,29 @@ describe("loadRedditCookieHeader (#955)", () => {
     expect(result.cookieHeader).toBe("reddit_session=ok_token");
     expect(seenEnv).toBeDefined();
   });
+
+  it("falls back to Linux Chrome cookie export on Item does not exist", async () => {
+    const result = await loadRedditCookieHeader({
+      cookiesBrowser: "chrome:Profile 1",
+      ytdlpBinary: "/fake/yt-dlp",
+      platform: "linux",
+      execFileImpl: async () => {
+        const err = new Error("Command failed: yt-dlp") as Error & {
+          stderr: string;
+        };
+        err.stderr = "ERROR: Item does not exist!\n";
+        throw err;
+      },
+      exportLinuxCookiesTextImpl: async () => ({
+        ok: true,
+        netscapeText:
+          "# Netscape HTTP Cookie File\n.reddit.com\tTRUE\t/\tTRUE\t0\treddit_session\tfallback_tok\n",
+      }),
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error("expected success");
+    }
+    expect(result.cookieHeader).toBe("reddit_session=fallback_tok");
+  });
 });

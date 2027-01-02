@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { twitterCookieSessionFromNetscape } from "./load-cookie-session.js";
+import {
+  loadTwitterCookieSession,
+  twitterCookieSessionFromNetscape,
+} from "./load-cookie-session.js";
 
 describe("twitterCookieSessionFromNetscape (#1014)", () => {
   it("extracts auth_token and ct0 for x.com / twitter.com", () => {
@@ -23,5 +26,35 @@ describe("twitterCookieSessionFromNetscape (#1014)", () => {
     ].join("\n");
 
     expect(twitterCookieSessionFromNetscape(netscape)).toBeNull();
+  });
+
+  it("falls back to Linux Chrome cookie export on Item does not exist", async () => {
+    const result = await loadTwitterCookieSession({
+      cookiesBrowser: "chrome:Profile 1",
+      ytdlpBinary: "/fake/yt-dlp",
+      platform: "linux",
+      execFileImpl: async () => {
+        const err = new Error("Command failed: yt-dlp") as Error & {
+          stderr: string;
+        };
+        err.stderr = "ERROR: Item does not exist!\n";
+        throw err;
+      },
+      exportLinuxCookiesTextImpl: async () => ({
+        ok: true,
+        netscapeText: [
+          "# Netscape HTTP Cookie File",
+          "#HttpOnly_.x.com\tTRUE\t/\tTRUE\t1800000000\tauth_token\tfallback-auth",
+          ".x.com\tTRUE\t/\tTRUE\t1800000000\tct0\tfallback-ct0",
+        ].join("\n"),
+      }),
+    });
+    expect(result).toEqual({
+      ok: true,
+      session: {
+        cookieHeader: "auth_token=fallback-auth; ct0=fallback-ct0",
+        ct0: "fallback-ct0",
+      },
+    });
   });
 });

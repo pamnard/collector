@@ -15,6 +15,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { processEnvForBrowserCookieAccess } from "../browser-cookie-process-env.js";
+import {
+  isLinuxKeyringYtdlpFailure,
+  tryLinuxChromeCookieFallbackFromExecError,
+} from "../linux-chrome-cookies-fallback.js";
 import { resolveYtdlpBinary } from "../youtube/resolve-ytdlp.js";
 import { listRedditCookiesBrowserCandidates } from "./resolve-cookies-browser.js";
 
@@ -40,6 +44,12 @@ export type LoadRedditCookieHeaderOptions = {
   /** Override yt-dlp path (tests). */
   ytdlpBinary?: string | null;
   execFileImpl?: RedditCookieExecFile;
+  /** Override platform check for Linux keyring fallback (tests). */
+  platform?: NodeJS.Platform;
+  /** Override Linux keyring Netscape export fallback (tests). */
+  exportLinuxCookiesTextImpl?: (
+    cookiesBrowser: string,
+  ) => Promise<{ ok: true; netscapeText: string } | { ok: false; message: string }>;
   /** Domains to keep from the Netscape dump (host suffix match). */
   domains?: string[];
 };
@@ -101,6 +111,8 @@ export async function loadRedditCookieHeader(
       cookiesBrowser,
       domains,
       runExec,
+      platform: options.platform,
+      exportLinuxCookiesText: options.exportLinuxCookiesTextImpl,
     });
     if (!dumped.ok) {
       lastError = dumped.message;
@@ -128,11 +140,16 @@ async function dumpCookieHeaderForBrowser(input: {
   cookiesBrowser: string;
   domains: string[];
   runExec: RedditCookieExecFile;
+  platform?: NodeJS.Platform;
+  exportLinuxCookiesText?: (
+    cookiesBrowser: string,
+  ) => Promise<{ ok: true; netscapeText: string } | { ok: false; message: string }>;
 }): Promise<LoadRedditCookieHeaderResult> {
   const workDir = mkdtempSync(join(tmpdir(), "collector-reddit-cookies-"));
   const cookieFile = join(workDir, "cookies.txt");
 
   try {
+    let fallbackNetscape: string | null = null;
     // Do not pre-create cookieFile: an empty file makes yt-dlp reject it as
     // "does not look like a Netscape format cookies file" before writing.
     try {
@@ -158,17 +175,36 @@ async function dumpCookieHeaderForBrowser(input: {
       );
     } catch (error) {
       if (!existsSync(cookieFile) || statSync(cookieFile).size === 0) {
-        const errMessage =
-          error instanceof Error ? error.message : String(error);
-        return {
-          ok: false,
-          code: "cookies_unavailable",
-          message: `Failed to dump Reddit cookies from browser (${summarizeYtdlpError(errMessage)})`,
-        };
+        const attempt = await tryLinuxChromeCookieFallbackFromExecError({
+          error,
+          cookiesBrowser: input.cookiesBrowser,
+          platform: input.platform,
+          exportLinuxCookiesText: input.exportLinuxCookiesText,
+        });
+        if (attempt.matched) {
+          if (attempt.ok) {
+            fallbackNetscape = attempt.netscapeText;
+          } else {
+            return {
+              ok: false,
+              code: "cookies_unavailable",
+              message: `Failed to dump Reddit cookies from browser (${attempt.message})`,
+            };
+          }
+        } else {
+          return {
+            ok: false,
+            code: "cookies_unavailable",
+            message: `Failed to dump Reddit cookies from browser (${summarizeYtdlpError(attempt.errorBlob)})`,
+          };
+        }
       }
     }
 
-    if (!existsSync(cookieFile) || statSync(cookieFile).size === 0) {
+    if (
+      fallbackNetscape === null &&
+      (!existsSync(cookieFile) || statSync(cookieFile).size === 0)
+    ) {
       return {
         ok: false,
         code: "cookies_unavailable",
@@ -176,7 +212,7 @@ async function dumpCookieHeaderForBrowser(input: {
       };
     }
 
-    const netscape = readFileSync(cookieFile, "utf8");
+    const netscape = fallbackNetscape ?? readFileSync(cookieFile, "utf8");
     const cookieHeader = cookieHeaderFromNetscape(netscape, input.domains);
     if (cookieHeader === null) {
       return {
@@ -210,6 +246,9 @@ function summarizeYtdlpError(message: string): string {
   }
   if (/no such browser/i.test(message)) {
     return "browser profile not found";
+  }
+  if (isLinuxKeyringYtdlpFailure(message)) {
+    return "Linux keyring item lookup failed";
   }
   return "yt-dlp cookies-from-browser failed";
 }

@@ -59,6 +59,13 @@ export type FetchYoutubeOptions = {
   nodeBinary?: string;
   /** Override process spawn (unit tests). */
   execFileImpl?: YoutubeExecFile;
+  /** Override platform check for Linux keyring fallback (unit tests). */
+  platform?: NodeJS.Platform;
+  /** Override Linux keyring cookie file fallback (unit tests). */
+  writeLinuxCookiesFallbackImpl?: (
+    cookiesBrowser: string,
+    targetFilePath: string,
+  ) => Promise<{ ok: true; cookieCount: number } | { ok: false; message: string }>;
   /** Override audio-stream probe (unit tests). */
   probeHasAudioImpl?: (videoPath: string) => Promise<boolean>;
 };

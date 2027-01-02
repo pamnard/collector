@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { processEnvForBrowserCookieAccess } from "../browser-cookie-process-env.js";
+import { tryLinuxChromeCookieFallbackFromExecError } from "../linux-chrome-cookies-fallback.js";
 import {
   listChromeCookieBrowserUserDataDirs,
   listChromeProfilesWithCookies,
@@ -39,6 +40,10 @@ export type LoadTwitterCookieSessionOptions = {
   cookiesBrowser?: string | null;
   ytdlpBinary?: string | null;
   execFileImpl?: TwitterCookieExecFile;
+  platform?: NodeJS.Platform;
+  exportLinuxCookiesTextImpl?: (
+    cookiesBrowser: string,
+  ) => Promise<{ ok: true; netscapeText: string } | { ok: false; message: string }>;
 };
 
 const TWITTER_COOKIE_DOMAINS = ["x.com", "twitter.com"];
@@ -121,11 +126,16 @@ async function dumpTwitterSessionForBrowser(input: {
   ytdlp: string;
   cookiesBrowser: string;
   runExec: TwitterCookieExecFile;
+  platform?: NodeJS.Platform;
+  exportLinuxCookiesText?: (
+    cookiesBrowser: string,
+  ) => Promise<{ ok: true; netscapeText: string } | { ok: false; message: string }>;
 }): Promise<LoadTwitterCookieSessionResult> {
   const workDir = mkdtempSync(join(tmpdir(), "collector-twitter-cookies-"));
   const cookieFile = join(workDir, "cookies.txt");
 
   try {
+    let fallbackNetscape: string | null = null;
     try {
       await input.runExec(
         input.ytdlp,
@@ -144,17 +154,38 @@ async function dumpTwitterSessionForBrowser(input: {
           env: processEnvForBrowserCookieAccess(),
         },
       );
-    } catch {
+    } catch (error) {
       if (!existsSync(cookieFile) || statSync(cookieFile).size === 0) {
-        return {
-          ok: false,
-          code: "cookies_unavailable",
-          message: "Failed to dump X cookies from browser",
-        };
+        const attempt = await tryLinuxChromeCookieFallbackFromExecError({
+          error,
+          cookiesBrowser: input.cookiesBrowser,
+          platform: input.platform,
+          exportLinuxCookiesText: input.exportLinuxCookiesText,
+        });
+        if (attempt.matched) {
+          if (attempt.ok) {
+            fallbackNetscape = attempt.netscapeText;
+          } else {
+            return {
+              ok: false,
+              code: "cookies_unavailable",
+              message: `Failed to dump X cookies from browser (${attempt.message})`,
+            };
+          }
+        } else {
+          return {
+            ok: false,
+            code: "cookies_unavailable",
+            message: "Failed to dump X cookies from browser",
+          };
+        }
       }
     }
 
-    if (!existsSync(cookieFile) || statSync(cookieFile).size === 0) {
+    if (
+      fallbackNetscape === null &&
+      (!existsSync(cookieFile) || statSync(cookieFile).size === 0)
+    ) {
       return {
         ok: false,
         code: "cookies_unavailable",
@@ -162,7 +193,7 @@ async function dumpTwitterSessionForBrowser(input: {
       };
     }
 
-    const netscape = readFileSync(cookieFile, "utf8");
+    const netscape = fallbackNetscape ?? readFileSync(cookieFile, "utf8");
     const session = twitterCookieSessionFromNetscape(netscape);
     if (!session) {
       return {
@@ -217,6 +248,8 @@ export async function loadTwitterCookieSession(
       ytdlp,
       cookiesBrowser,
       runExec,
+      platform: options.platform,
+      exportLinuxCookiesText: options.exportLinuxCookiesTextImpl,
     });
     if (res.ok) {
       return res;

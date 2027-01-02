@@ -26,6 +26,11 @@ import {
   youtubeMaxHeightForDurationSeconds,
 } from "./duration-height.js";
 import { processEnvForBrowserCookieAccess } from "../browser-cookie-process-env.js";
+import {
+  extractExecErrorBlob,
+  isLinuxKeyringYtdlpFailure,
+  writeLinuxChromeCookiesNetscapeFile,
+} from "../linux-chrome-cookies-fallback.js";
 import { resolveYoutubeCookiesBrowser } from "./resolve-cookies-browser.js";
 import { resolveYtdlpBinary } from "./resolve-ytdlp.js";
 import type {
@@ -110,21 +115,51 @@ export async function fetchYoutubeVideo(
   };
 
   try {
-    const commonPrefix = buildCommonArgs({
+    let cookieFilePath: string | null = null;
+    let commonPrefix = buildCommonArgs({
       nodeBinary,
-      cookiesBrowser,
+      cookies: { mode: "browser", spec: cookiesBrowser },
       ffmpeg,
     });
 
-    const durationProbe = await probeDurationSeconds(
+    const platform = options.platform ?? process.platform;
+    let durationProbe = await probeDurationSeconds(
       runExec,
       ytdlp,
       commonPrefix,
       url,
+      platform,
     );
+    if (!durationProbe.ok && durationProbe.linuxKeyringFailure) {
+      const candidateCookieFile = join(workDir, "cookies.txt");
+      const writeFallback =
+        options.writeLinuxCookiesFallbackImpl ??
+        ((browser: string, path: string) =>
+          writeLinuxChromeCookiesNetscapeFile(browser, path, { platform }));
+      const fallback = await writeFallback(cookiesBrowser, candidateCookieFile);
+      if (fallback.ok) {
+        cookieFilePath = candidateCookieFile;
+        commonPrefix = buildCommonArgs({
+          nodeBinary,
+          cookies: { mode: "file", path: cookieFilePath },
+          ffmpeg,
+        });
+        durationProbe = await probeDurationSeconds(
+          runExec,
+          ytdlp,
+          commonPrefix,
+          url,
+          platform,
+        );
+      }
+    }
     if (!durationProbe.ok) {
       release();
-      return durationProbe;
+      return {
+        ok: false,
+        code: durationProbe.code,
+        message: durationProbe.message,
+      };
     }
 
     const maxHeight = youtubeMaxHeightForDurationSeconds(
@@ -208,6 +243,9 @@ export async function fetchYoutubeVideo(
 
     // Best-effort transcript: failure leaves transcript null (video already ok).
     await tryWriteAutoSubs(runExec, ytdlp, commonPrefix, workDir, url);
+    if (cookieFilePath !== null) {
+      rmSync(cookieFilePath, { force: true });
+    }
 
     const transcript = readTranscriptText(workDir, videoId);
     const ext = extname(videoPath).toLowerCase() || ".mp4";
@@ -230,16 +268,19 @@ export async function fetchYoutubeVideo(
 
 function buildCommonArgs(input: {
   nodeBinary: string;
-  cookiesBrowser: string;
+  cookies: { mode: "browser"; spec: string } | { mode: "file"; path: string };
   ffmpeg: string | null | undefined;
 }): string[] {
+  const cookieArgs =
+    input.cookies.mode === "browser"
+      ? ["--cookies-from-browser", input.cookies.spec]
+      : ["--cookies", input.cookies.path];
   const args = [
     "--no-playlist",
     "--no-warnings",
     "--js-runtimes",
     `node:${input.nodeBinary}`,
-    "--cookies-from-browser",
-    input.cookiesBrowser,
+    ...cookieArgs,
   ];
   if (
     input.ffmpeg &&
@@ -253,13 +294,19 @@ function buildCommonArgs(input: {
 
 type DurationProbeResult =
   | { ok: true; durationSeconds: number }
-  | { ok: false; code: YoutubeFetchErrorCode; message: string };
+  | {
+      ok: false;
+      code: YoutubeFetchErrorCode;
+      message: string;
+      linuxKeyringFailure?: boolean;
+    };
 
 async function probeDurationSeconds(
   runExec: YoutubeExecFile,
   ytdlp: string,
   commonPrefix: string[],
   url: string,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<DurationProbeResult> {
   const args = [
     ...commonPrefix,
@@ -295,7 +342,12 @@ async function probeDurationSeconds(
     }
     return { ok: true, durationSeconds: duration };
   } catch (error) {
-    return classifyExecFailure(error);
+    const failure = classifyExecFailure(error, platform);
+    const blob = extractExecErrorBlob(error);
+    return {
+      ...failure,
+      linuxKeyringFailure: isLinuxKeyringYtdlpFailure(blob, platform),
+    };
   }
 }
 
@@ -333,6 +385,7 @@ async function tryWriteAutoSubs(
 export function classifyYtdlpFailure(input: {
   message: string;
   stderr: string;
+  platform?: NodeJS.Platform;
 }): { code: YoutubeFetchErrorCode; message: string } {
   const blob = `${input.message}\n${input.stderr}`;
   const detail = truncateDetail(input.stderr || input.message);
@@ -348,7 +401,8 @@ export function classifyYtdlpFailure(input: {
   if (
     /could not find .* cookies database/i.test(blob) ||
     /cookies are no longer valid/i.test(blob) ||
-    /Failed to decrypt with DPAPI/i.test(blob)
+    /Failed to decrypt with DPAPI/i.test(blob) ||
+    isLinuxKeyringYtdlpFailure(blob, input.platform)
   ) {
     return {
       code: "cookies_unavailable",
@@ -367,7 +421,10 @@ export function classifyYtdlpFailure(input: {
   };
 }
 
-function classifyExecFailure(error: unknown): {
+function classifyExecFailure(
+  error: unknown,
+  platform: NodeJS.Platform = process.platform,
+): {
   ok: false;
   code: YoutubeFetchErrorCode;
   message: string;
@@ -380,7 +437,7 @@ function classifyExecFailure(error: unknown): {
     typeof (error as { stderr: unknown }).stderr === "string"
       ? (error as { stderr: string }).stderr
       : "";
-  const classified = classifyYtdlpFailure({ message, stderr });
+  const classified = classifyYtdlpFailure({ message, stderr, platform });
   return { ok: false, ...classified };
 }
 

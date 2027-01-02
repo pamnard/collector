@@ -444,4 +444,80 @@ describe("probeVideoHasAudio (ffmpeg fixture)", () => {
     await expect(probeVideoHasAudio(withAudio, ffmpeg)).resolves.toBe(true);
     await expect(probeVideoHasAudio(silent, ffmpeg)).resolves.toBe(false);
   });
+
+  it("classifies Linux secretstorage Item does not exist as cookies_unavailable", () => {
+    expect(
+      classifyYtdlpFailure({
+        message: "Command failed: yt-dlp",
+        stderr: "ERROR: Item does not exist!\n",
+        platform: "linux",
+      }).code,
+    ).toBe("cookies_unavailable");
+
+    expect(
+      classifyYtdlpFailure({
+        message: "Command failed: yt-dlp",
+        stderr: "ERROR: Item does not exist!\n",
+        platform: "darwin",
+      }).code,
+    ).toBe("download_failed");
+  });
+
+  it("falls back to --cookies file even when Item does not exist appears after 800 chars", async () => {
+    const calls: string[][] = [];
+    let fallbackPath: string | null = null;
+    const longPrefix = "WARNING: ".repeat(120);
+
+    const result = await fetchYoutubeVideo(OK_URL, {
+      ytdlpBinary: "/fake/yt-dlp",
+      cookiesBrowser: "chrome:Profile 1",
+      platform: "linux",
+      probeHasAudioImpl: async () => true,
+      writeLinuxCookiesFallbackImpl: async (_browser, targetPath) => {
+        fallbackPath = targetPath;
+        writeFileSync(
+          targetPath,
+          "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tok\n",
+          "utf8",
+        );
+        return { ok: true, cookieCount: 1 };
+      },
+      execFileImpl: async (_file, args) => {
+        calls.push([...args]);
+        if (args.includes("--cookies-from-browser")) {
+          const err = new Error("Command failed: yt-dlp") as Error & {
+            stderr: string;
+          };
+          err.stderr = `${longPrefix}\nERROR: Item does not exist!\n`;
+          throw err;
+        }
+        if (args.includes("%(duration)s")) {
+          return { stdout: "45\n", stderr: "" };
+        }
+        if (args.includes("--write-auto-subs")) {
+          return { stdout: "", stderr: "" };
+        }
+        const outIdx = args.indexOf("-o");
+        const template = args[outIdx + 1] ?? "";
+        const dir = template.replace(/%\(id\)s\.%\(ext\)s$/, "");
+        mkdirSync(dir, { recursive: true });
+        dirs.push(dir);
+        const videoFile = join(dir, `${OK_ID}.mp4`);
+        writeFileSync(videoFile, Buffer.from([0x00, 0x00, 0x00, 0x18]));
+        return { stdout: `Test Video\n${videoFile}\n`, stderr: "" };
+      },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(calls[0]).toContain("--cookies-from-browser");
+    expect(calls[1]).toContain("--cookies");
+    expect(calls[1]).not.toContain("--cookies-from-browser");
+    expect(fallbackPath).not.toBeNull();
+    const { existsSync } = await import("node:fs");
+    expect(existsSync(fallbackPath!)).toBe(false);
+    result.value.release();
+  });
 });

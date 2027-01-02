@@ -106,11 +106,60 @@ export function readPreferredProfileFromUserDataDir(
   return preferredProfileFromLocalState(parsed);
 }
 
+/** Return the existing Cookies SQLite DB path for a Chrome/Chromium profile. */
+export function resolveChromeProfileCookiesDbPath(
+  userDataDir: string,
+  profileName: string,
+): string | null {
+  const networkCookies = join(userDataDir, profileName, "Network", "Cookies");
+  if (existsSync(networkCookies)) {
+    return networkCookies;
+  }
+  const legacyCookies = join(userDataDir, profileName, "Cookies");
+  if (existsSync(legacyCookies)) {
+    return legacyCookies;
+  }
+  return null;
+}
+
+/**
+ * Parse a yt-dlp `--cookies-from-browser` spec (`chrome:Profile 1`, `chromium`,
+ * `chrome+gnomekeyring:Default`) into a Chrome/Chromium browser kind + profile.
+ */
+export function parseCookiesBrowserSpec(
+  spec: string,
+  userDataDirs = listChromeCookieBrowserUserDataDirs(),
+): { browser: ChromeCookieBrowserKind; profile: string } | null {
+  const trimmed = spec.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  const colonIdx = trimmed.indexOf(":");
+  const rawBrowser =
+    colonIdx === -1 ? trimmed : trimmed.slice(0, colonIdx).trim();
+  const rawProfile =
+    colonIdx === -1 ? "" : trimmed.slice(colonIdx + 1).trim();
+
+  const browserBase = (rawBrowser.split("+")[0] ?? "").trim().toLowerCase();
+  if (browserBase !== "chrome" && browserBase !== "chromium") {
+    return null;
+  }
+  const browser: ChromeCookieBrowserKind = browserBase;
+
+  if (rawProfile.length > 0) {
+    return { browser, profile: rawProfile };
+  }
+
+  const dir = userDataDirs.find((entry) => entry.browser === browser)?.userDataDir;
+  const preferred = dir ? readPreferredProfileFromUserDataDir(dir) : null;
+  return {
+    browser,
+    profile: preferred ?? "Default",
+  };
+}
+
 function profileHasCookiesDb(userDataDir: string, profileName: string): boolean {
-  return (
-    existsSync(join(userDataDir, profileName, "Cookies")) ||
-    existsSync(join(userDataDir, profileName, "Network", "Cookies"))
-  );
+  return resolveChromeProfileCookiesDbPath(userDataDir, profileName) !== null;
 }
 
 /**
