@@ -1,98 +1,96 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { INBOX_FOLDER_NAME } from "@collector/shared";
-import {
-  useAlerts,
-  useDismissAlertsOnUnmount,
-} from "../components/alerts/AlertBusProvider";
+import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../components/alerts/alert-store";
 import { getCollectorService } from "../services/collector-client";
-import {
-  flattenFolders,
-  type FolderOption,
-} from "./telegram-flatten-folders";
+import { useTelegramAlerts } from "./telegram-settings/useTelegramAlerts";
+import { useTelegramConnection } from "./telegram-settings/useTelegramConnection";
+import { useTelegramPreferences } from "./telegram-settings/useTelegramPreferences";
+import { useTelegramSyncStatus } from "./telegram-settings/useTelegramSyncStatus";
 
-const TELEGRAM_ERROR_ID = "telegram-error";
-const TELEGRAM_WARN_ID = "telegram-warn";
-
+/** Thin façade composing Telegram connection, sync preferences, status, and alerts. */
 export function useTelegramSettings() {
   const service = getCollectorService();
-  const alerts = useAlerts();
-  useDismissAlertsOnUnmount([TELEGRAM_ERROR_ID, TELEGRAM_WARN_ID]);
+  const { clearTelegramAlerts, showTelegramError, showTelegramWarn } =
+    useTelegramAlerts();
   const [loading, setLoading] = useState(true);
-  const [enabled, setEnabled] = useState(false);
-  const [folderPath, setFolderPath] = useState(INBOX_FOLDER_NAME);
-  const [botUsername, setBotUsername] = useState<string | null>(null);
-  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
-  const [syncIntervalMinutes, setSyncIntervalMinutes] = useState(5);
-  const [hasToken, setHasToken] = useState(false);
-  const [tokenDraft, setTokenDraft] = useState("");
-  const [folders, setFolders] = useState<FolderOption[]>([]);
-  const [credReason, setCredReason] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const credsAvailable = credReason === null && !loading;
-
-  const clearTelegramAlerts = useCallback(() => {
-    alerts.dismiss(TELEGRAM_ERROR_ID);
-    alerts.dismiss(TELEGRAM_WARN_ID);
-  }, [alerts]);
-
-  const showTelegramError = useCallback(
-    (message: string) => {
-      alerts.upsert(TELEGRAM_ERROR_ID, { tone: "danger", message });
-    },
-    [alerts],
-  );
-
-  const showTelegramWarn = useCallback(
-    (message: string | null) => {
-      if (message) {
-        alerts.upsert(TELEGRAM_WARN_ID, { tone: "warning", message });
-      } else {
-        alerts.dismiss(TELEGRAM_WARN_ID);
+  const runAction = useCallback(
+    async (fn: () => Promise<void>) => {
+      setBusy(true);
+      clearTelegramAlerts();
+      try {
+        await fn();
+      } catch (err: unknown) {
+        showTelegramError(errorMessage(err));
+      } finally {
+        setBusy(false);
       }
     },
-    [alerts],
+    [clearTelegramAlerts, showTelegramError],
   );
+
+  const preferences = useTelegramPreferences({
+    service,
+    runAction,
+    showTelegramError,
+  });
+  const connection = useTelegramConnection({
+    service,
+    runAction,
+    onEnabledChange: preferences.setEnabled,
+  });
+  const syncStatus = useTelegramSyncStatus({
+    service,
+    runAction,
+    showTelegramWarn,
+  });
+
+  const { applyConnectionState } = connection;
+  const { applyPreferences } = preferences;
+  const { applySyncStatus } = syncStatus;
 
   const reload = useCallback(async () => {
     clearTelegramAlerts();
     const availability =
       await service.credentials.getCredentialsAvailability();
-    if (!availability.available) {
-      setCredReason(
-        availability.reason ?? "Хранилище секретов недоступно",
-      );
-    } else {
-      setCredReason(null);
-    }
+    const credReason = availability.available
+      ? null
+      : (availability.reason ?? "Хранилище секретов недоступно");
 
-    const [settings, tree] = await Promise.all([
+    const [settings, tree, tokenPresent] = await Promise.all([
       service.telegramSync.getTelegramSyncSettings(),
       service.folders.listFolderTree(),
+      availability.available
+        ? service.credentials.hasCredential({
+            pluginId: "telegram",
+            key: "bot_token",
+          })
+        : Promise.resolve(false),
     ]);
-    setEnabled(settings.enabled);
-    setFolderPath(settings.folder_path || INBOX_FOLDER_NAME);
-    setBotUsername(settings.bot_username);
-    setLastSyncAt(settings.last_sync_at);
-    setSyncIntervalMinutes(
-      Math.max(1, Math.round(settings.sync_interval_ms / 60_000)),
-    );
-    const warnings = settings.last_pull_warnings ?? [];
-    showTelegramWarn(warnings.length > 0 ? warnings.join("\n") : null);
-    setFolders(flattenFolders(tree));
 
-    if (availability.available) {
-      const tokenPresent = await service.credentials.hasCredential({
-        pluginId: "telegram",
-        key: "bot_token",
-      });
-      setHasToken(tokenPresent);
-    } else {
-      setHasToken(false);
-    }
+    applyConnectionState({
+      botUsername: settings.bot_username,
+      hasToken: tokenPresent,
+      credReason,
+    });
+    applyPreferences({
+      enabled: settings.enabled,
+      folderPath: settings.folder_path,
+      syncIntervalMs: settings.sync_interval_ms,
+      tree,
+    });
+    applySyncStatus({
+      lastSyncAt: settings.last_sync_at,
+      lastPullWarnings: settings.last_pull_warnings,
+    });
     setLoading(false);
-  }, [clearTelegramAlerts, service, showTelegramWarn]);
+  }, [
+    applyConnectionState,
+    applyPreferences,
+    applySyncStatus,
+    clearTelegramAlerts,
+    service,
+  ]);
 
   useEffect(() => {
     void reload().catch((err: unknown) => {
@@ -101,160 +99,28 @@ export function useTelegramSettings() {
     });
   }, [reload, showTelegramError]);
 
-  const lastSyncLabel = useMemo(() => {
-    if (!lastSyncAt) {
-      return "ещё не было";
-    }
-    return new Date(lastSyncAt).toLocaleString();
-  }, [lastSyncAt]);
-
-  const folderItems = useMemo(() => {
-    if (folders.length === 0) {
-      return [{ value: INBOX_FOLDER_NAME, label: INBOX_FOLDER_NAME }];
-    }
-    return folders.map((f) => ({ value: f.path, label: f.label }));
-  }, [folders]);
-
-  const saveToken = async () => {
-    setBusy(true);
-    clearTelegramAlerts();
-    try {
-      const identity = await service.telegramSync.validateTelegramBotToken({
-        token: tokenDraft.trim(),
-      });
-      await service.credentials.setCredential({
-        pluginId: "telegram",
-        key: "bot_token",
-        secret: tokenDraft.trim(),
-      });
-      const settings = await service.telegramSync.updateTelegramSyncSettings({
-        bot_username: identity.username,
-        enabled: true,
-      });
-      setBotUsername(settings.bot_username);
-      setEnabled(settings.enabled);
-      setHasToken(true);
-      setTokenDraft("");
-    } catch (err: unknown) {
-      showTelegramError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const clearToken = async () => {
-    if (!window.confirm("Удалить токен бота из связки ключей?")) {
-      return;
-    }
-    setBusy(true);
-    clearTelegramAlerts();
-    try {
-      await service.credentials.deleteCredential({
-        pluginId: "telegram",
-        key: "bot_token",
-      });
-      const settings = await service.telegramSync.updateTelegramSyncSettings({
-        bot_username: null,
-        enabled: false,
-      });
-      setHasToken(false);
-      setBotUsername(settings.bot_username);
-      setEnabled(settings.enabled);
-    } catch (err: unknown) {
-      showTelegramError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const toggleEnabled = async (next: boolean) => {
-    setBusy(true);
-    clearTelegramAlerts();
-    try {
-      const settings = await service.telegramSync.updateTelegramSyncSettings({
-        enabled: next,
-      });
-      setEnabled(settings.enabled);
-    } catch (err: unknown) {
-      showTelegramError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const changeFolder = async (next: string) => {
-    setBusy(true);
-    clearTelegramAlerts();
-    try {
-      const settings = await service.telegramSync.updateTelegramSyncSettings({
-        folder_path: next,
-      });
-      setFolderPath(settings.folder_path);
-    } catch (err: unknown) {
-      showTelegramError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const changeIntervalMinutes = async (raw: string) => {
-    const minutes = Number(raw);
-    if (!Number.isFinite(minutes) || minutes < 1) {
-      showTelegramError("Интервал должен быть целым числом минут ≥ 1");
-      return;
-    }
-    setBusy(true);
-    clearTelegramAlerts();
-    try {
-      const settings = await service.telegramSync.updateTelegramSyncSettings({
-        sync_interval_ms: Math.floor(minutes) * 60_000,
-      });
-      setSyncIntervalMinutes(
-        Math.max(1, Math.round(settings.sync_interval_ms / 60_000)),
-      );
-    } catch (err: unknown) {
-      showTelegramError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const syncNow = async () => {
-    setBusy(true);
-    clearTelegramAlerts();
-    try {
-      await service.syncPlugins.syncNow("telegram");
-      const settings = await service.telegramSync.getTelegramSyncSettings();
-      setLastSyncAt(settings.last_sync_at);
-      const warnings = settings.last_pull_warnings ?? [];
-      showTelegramWarn(warnings.length > 0 ? warnings.join("\n") : null);
-    } catch (err: unknown) {
-      showTelegramError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const credsAvailable = connection.credReason === null && !loading;
 
   return {
     loading,
     busy,
-    enabled,
-    folderPath,
-    botUsername,
-    lastSyncLabel,
-    syncIntervalMinutes,
-    setSyncIntervalMinutes,
-    hasToken,
-    tokenDraft,
-    setTokenDraft,
-    folderItems,
-    credReason,
+    enabled: preferences.enabled,
+    folderPath: preferences.folderPath,
+    botUsername: connection.botUsername,
+    lastSyncLabel: syncStatus.lastSyncLabel,
+    syncIntervalMinutes: preferences.syncIntervalMinutes,
+    setSyncIntervalMinutes: preferences.setSyncIntervalMinutes,
+    hasToken: connection.hasToken,
+    tokenDraft: connection.tokenDraft,
+    setTokenDraft: connection.setTokenDraft,
+    folderItems: preferences.folderItems,
+    credReason: connection.credReason,
     credsAvailable,
-    saveToken,
-    clearToken,
-    toggleEnabled,
-    changeFolder,
-    changeIntervalMinutes,
-    syncNow,
+    saveToken: connection.saveToken,
+    clearToken: connection.clearToken,
+    toggleEnabled: preferences.toggleEnabled,
+    changeFolder: preferences.changeFolder,
+    changeIntervalMinutes: preferences.changeIntervalMinutes,
+    syncNow: syncStatus.syncNow,
   };
 }
