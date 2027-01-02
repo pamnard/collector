@@ -79,6 +79,8 @@ export interface CreateJobQueueOptions {
   pollIntervalMs?: number;
   now?: () => Date;
   createId?: () => string;
+  /** Persisted pending/running jobs of these types are cancelled on open. */
+  cancelActiveTypesOnOpen?: readonly string[];
   /** Fired once when a job reaches terminal `failed`. */
   onPermanentFailure?: (info: JobPermanentFailure) => void;
   /** Fired after enqueue and when a claimed job settles (success/fail/retry). */
@@ -126,6 +128,20 @@ export async function createJobQueue(
     now().getTime() - TERMINAL_JOB_RETENTION_MS,
   ).toISOString();
   await store.pruneTerminalBefore(pruneBefore);
+  if (options.cancelActiveTypesOnOpen !== undefined) {
+    for (const type of options.cancelActiveTypesOnOpen) {
+      const cancelled = await store.cancelActiveByType(
+        type,
+        now().toISOString(),
+      );
+      if (cancelled > 0) {
+        console.info("[job-queue] cancelled leftover jobs on open", {
+          type,
+          cancelled,
+        });
+      }
+    }
+  }
   const runner = createJobRunner({
     store,
     registry,

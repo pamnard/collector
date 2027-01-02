@@ -1,10 +1,10 @@
+import type { FindSimilarItemsResult } from "@collector/api";
 import type { SqlExecutor, SqlReader } from "@collector/db";
 import type {
   EmbeddingEngine,
   FolderMoveSuggestion,
   ItemEmbeddingRefreshInput,
   ItemEmbeddingsPort,
-  SimilarItemHit,
 } from "@collector/core";
 import {
   DEFAULT_ON_DEMAND_FOLDER_NEIGHBOR_LIMIT,
@@ -15,48 +15,69 @@ import {
   recomputeItemEmbeddingsBatch,
   suggestItemFolderMoves,
 } from "@collector/core/node";
+import {
+  createEmbeddingModelManager,
+  createInstalledEmbeddingModelManager,
+  type EmbeddingModelManager,
+} from "./embedding-model-manager.js";
 import { TransformersEmbeddingEngine } from "./transformers-engine.js";
 
 type SqlDb = SqlExecutor & SqlReader;
 
 export type ItemEmbeddingsService = ItemEmbeddingsPort & {
-  findSimilarItems(itemId: string, limit: number): Promise<SimilarItemHit[]>;
+  findSimilarItems(
+    itemId: string,
+    limit: number,
+  ): Promise<FindSimilarItemsResult>;
   suggestItemFolderMoves(
     itemId: string,
     limit: number,
     candidateFolderPaths: readonly string[],
   ): Promise<FolderMoveSuggestion[]>;
   readonly engine: EmbeddingEngine;
+  readonly model: EmbeddingModelManager;
 };
 
-export function resolveEmbeddingEngine(input: {
+function resolveEmbeddingRuntime(input: {
   cacheDir: string;
-  override?: EmbeddingEngine;
-}): EmbeddingEngine {
-  if (input.override) {
-    return input.override;
+  engine?: EmbeddingEngine;
+  model?: EmbeddingModelManager;
+}): { engine: EmbeddingEngine; model: EmbeddingModelManager } {
+  if (input.engine) {
+    return {
+      engine: input.engine,
+      model: input.model ?? createInstalledEmbeddingModelManager(),
+    };
   }
   const mode = process.env.COLLECTOR_EMBEDDINGS_ENGINE?.trim();
   if (mode === "fake") {
-    return new FakeEmbeddingEngine();
+    return {
+      engine: new FakeEmbeddingEngine(),
+      model: input.model ?? createInstalledEmbeddingModelManager(),
+    };
   }
-  if (mode === "transformers") {
-    return new TransformersEmbeddingEngine({ cacheDir: input.cacheDir });
+  if (mode !== undefined && mode !== "" && mode !== "transformers") {
+    throw new Error(`unknown COLLECTOR_EMBEDDINGS_ENGINE: ${mode}`);
   }
-  return new TransformersEmbeddingEngine({ cacheDir: input.cacheDir });
+  const model =
+    input.model ?? createEmbeddingModelManager({ cacheDir: input.cacheDir });
+  return {
+    engine: new TransformersEmbeddingEngine({
+      requireModelDir: () => model.requireModelDir(),
+    }),
+    model,
+  };
 }
 
 export function createItemEmbeddingsService(deps: {
   getDb: () => SqlDb;
-  /** Writable cache for Transformers.js weights (ignored when `engine` is injected). */
+  /** Writable cache for model weights (ignored when `engine` is injected). */
   cacheDir: string;
   engine?: EmbeddingEngine;
+  model?: EmbeddingModelManager;
   resolveActiveVaultId?: () => string | null;
 }): ItemEmbeddingsService {
-  const engine = resolveEmbeddingEngine({
-    cacheDir: deps.cacheDir,
-    override: deps.engine,
-  });
+  const { engine, model } = resolveEmbeddingRuntime(deps);
 
   /** Serialize on-demand encodes per vault (open item before neighbors). */
   const onDemandByVault = new Map<string, Promise<void>>();
@@ -107,36 +128,53 @@ export function createItemEmbeddingsService(deps: {
 
   return {
     engine,
+    model,
     async refresh(inputs: ItemEmbeddingRefreshInput[]): Promise<void> {
       if (inputs.length === 0) {
         return;
+      }
+      if (!model.isReady()) {
+        throw new Error("embedding refresh requested before the model is ready");
       }
       await recomputeItemEmbeddingsBatch(deps.getDb(), engine, inputs);
     },
     async findSimilarItems(
       itemId: string,
       limit: number,
-    ): Promise<SimilarItemHit[]> {
+    ): Promise<FindSimilarItemsResult> {
+      if (!Number.isFinite(limit) || limit <= 0) {
+        throw new Error("findSimilarItems limit must be positive");
+      }
       const db = deps.getDb();
-      const vaultId = resolveVaultId();
       const stored = await getItemEmbedding(db, itemId);
       const queryReady =
         stored !== null && stored.modelId === engine.modelId;
 
-      if (vaultId !== null) {
+      if (!model.isReady()) {
+        // Reads never wait for or start the model download.
         if (!queryReady) {
-          // Sync: only the open card so related can return among ready neighbors.
-          await enqueueOnDemand(vaultId, itemId, 0);
+          return { status: "unavailable", reason: "model-not-ready" };
         }
-        // Neighbors warm in the background (catch-up / next open also fills).
-        void enqueueOnDemand(
-          vaultId,
-          itemId,
-          DEFAULT_ON_DEMAND_FOLDER_NEIGHBOR_LIMIT,
-        );
+      } else {
+        const vaultId = resolveVaultId();
+        if (vaultId !== null) {
+          if (!queryReady) {
+            // Sync: only the open card so related can return among ready neighbors.
+            await enqueueOnDemand(vaultId, itemId, 0);
+          }
+          // Neighbors warm in the background (catch-up / next open also fills).
+          void enqueueOnDemand(
+            vaultId,
+            itemId,
+            DEFAULT_ON_DEMAND_FOLDER_NEIGHBOR_LIMIT,
+          );
+        }
       }
 
-      return findSimilarItemIds(db, engine, itemId, limit);
+      return {
+        status: "ready",
+        hits: await findSimilarItemIds(db, engine, itemId, limit),
+      };
     },
     async suggestItemFolderMoves(
       itemId: string,

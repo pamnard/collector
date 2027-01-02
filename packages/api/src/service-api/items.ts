@@ -75,6 +75,11 @@ export interface SimilarItemHit {
   score: number;
 }
 
+/** `unavailable` while the item has no vector and the model is not installed. */
+export type FindSimilarItemsResult =
+  | { status: "ready"; hits: SimilarItemHit[] }
+  | { status: "unavailable"; reason: "model-not-ready" };
+
 /** Suggested destination folder for move dialog (hybrid centroid + name). */
 export interface FolderMoveSuggestion {
   path: string;
@@ -200,7 +205,7 @@ export interface ItemsPort {
   /** Exact-folder chronological neighbors (#344). */
   getAdjacentItems(itemId: string): Promise<AdjacentItemsResult>;
   /** Top-k semantic neighbors from item embeddings (#413). */
-  findSimilarItems(itemId: string, limit: number): Promise<SimilarItemHit[]>;
+  findSimilarItems(itemId: string, limit: number): Promise<FindSimilarItemsResult>;
   /** Top-k destination folders for move dialog (hybrid centroid + name). */
   suggestItemFolderMoves(
     itemId: string,

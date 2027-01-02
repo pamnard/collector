@@ -239,7 +239,10 @@ export function createDevMockCollectorService(): CollectorService {
       hydrate,
       getItemById: mockCollector.getItemById,
       getAdjacentItems: mockCollector.getAdjacentItems,
-      findSimilarItems: async (_itemId: string, _limit: number) => [],
+      findSimilarItems: async (_itemId: string, _limit: number) => ({
+        status: "ready",
+        hits: [],
+      }),
       suggestItemFolderMoves: async (_itemId: string, _limit: number) => [],
       resolveContentTextLinks: mockCollector.resolveContentTextLinks,
       listItemBacklinks: mockCollector.listItemBacklinks,

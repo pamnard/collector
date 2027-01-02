@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   useAlerts,
   useDismissAlertsOnUnmount,
@@ -9,6 +9,7 @@ import { filterOutItemId } from "../lib/dashboard-commit";
 import {
   shouldReportFooterLinkError,
 } from "./item-leaving-after-delete";
+import { useDerivedCatchUpStatus } from "./useDerivedCatchUpStatus";
 import { useItemPruneEffect } from "./useItemPruneEffect";
 import { loadRelatedSemanticTeasers } from "../lib/related-semantic-items";
 import type { RelatedTeaser } from "../lib/related-teaser";
@@ -21,6 +22,23 @@ import { t } from "../i18n";
 import { errorMessage } from "../services/runtime-error";
 
 const RELATED_SEMANTIC_ERROR_ID = "item-related-semantic-error";
+
+function loadTeasers(
+  itemId: string,
+  signal: AbortSignal,
+): Promise<RelatedTeaser[] | null> {
+  const service = getCollectorService();
+  return loadRelatedSemanticTeasers({
+    currentItemId: itemId,
+    signal,
+    findSimilarItems: (id, limit) => service.items.findSimilarItems(id, limit),
+    hydrate: (ids, options) =>
+      service.items.hydrate(ids, { signal: options?.signal }),
+    resolveThumbnailPaths: (items) =>
+      getUiSession().thumbnails.resolveItemThumbnailPaths(items),
+    probeCoverImageForm: probeCoverImageFormInBrowser,
+  });
+}
 
 /**
  * Loads semantic related teasers for the item detail panel (#414).
@@ -41,6 +59,10 @@ export function useRelatedSemanticTeasers(
   useDismissAlertsOnUnmount([RELATED_SEMANTIC_ERROR_ID]);
   const [teasers, setTeasers] = useState<RelatedTeaser[] | null>(null);
   const [ready, setReady] = useState(false);
+  const embeddingStatus = useDerivedCatchUpStatus().embeddings.status;
+  const previousEmbeddingStatus = useRef(embeddingStatus);
+  const [refreshSeq, setRefreshSeq] = useState(0);
+  const handledRefreshSeq = useRef(0);
 
   const itemId = item?.id ?? null;
   const matchedLiveSeq =
@@ -75,18 +97,7 @@ export function useRelatedSemanticTeasers(
 
     void (async () => {
       try {
-        const service = getCollectorService();
-        const result = await loadRelatedSemanticTeasers({
-          currentItemId: itemId,
-          signal: controller.signal,
-          findSimilarItems: (id, limit) =>
-            service.items.findSimilarItems(id, limit),
-          hydrate: (ids, options) =>
-            service.items.hydrate(ids, { signal: options?.signal }),
-          resolveThumbnailPaths: (items) =>
-            getUiSession().thumbnails.resolveItemThumbnailPaths(items),
-          probeCoverImageForm: probeCoverImageFormInBrowser,
-        });
+        const result = await loadTeasers(itemId, controller.signal);
         if (controller.signal.aborted) {
           return;
         }
@@ -131,6 +142,67 @@ export function useRelatedSemanticTeasers(
     matchedLiveTrigger,
     isItemLeavingAfterDelete,
   ]);
+
+  useEffect(() => {
+    if (
+      previousEmbeddingStatus.current === "running" &&
+      embeddingStatus === "idle"
+    ) {
+      setRefreshSeq((seq) => seq + 1);
+    }
+    previousEmbeddingStatus.current = embeddingStatus;
+  }, [embeddingStatus]);
+
+  // After indexing finishes, fill an empty block without hiding the panel.
+  // A load still in flight defers this until it settles.
+  useEffect(() => {
+    if (refreshSeq === handledRefreshSeq.current) {
+      return;
+    }
+    if (itemId === null || isItemLeavingAfterDelete(itemId)) {
+      handledRefreshSeq.current = refreshSeq;
+      return;
+    }
+    if (!ready) {
+      return;
+    }
+    handledRefreshSeq.current = refreshSeq;
+    if (teasers !== null) {
+      return;
+    }
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const result = await loadTeasers(itemId, controller.signal);
+        if (!controller.signal.aborted && result !== null) {
+          alerts.dismiss(RELATED_SEMANTIC_ERROR_ID);
+          setTeasers(result);
+        }
+      } catch (err: unknown) {
+        const message = errorMessage(err);
+        if (
+          !shouldReportFooterLinkError({
+            cancelled: controller.signal.aborted,
+            leaving: isItemLeavingAfterDelete(itemId),
+            message,
+          })
+        ) {
+          return;
+        }
+        console.error("[useRelatedSemanticTeasers] refresh failed", {
+          itemId,
+          message,
+        });
+        alerts.upsert(RELATED_SEMANTIC_ERROR_ID, {
+          tone: "danger",
+          message: t("item.relatedLoadError", { message }),
+        });
+      }
+    })();
+    return () => {
+      controller.abort();
+    };
+  }, [alerts, itemId, isItemLeavingAfterDelete, ready, refreshSeq, teasers]);
 
   useItemPruneEffect(itemPruneSignal, (prunedId) => {
     if (itemId !== null && prunedId === itemId) {

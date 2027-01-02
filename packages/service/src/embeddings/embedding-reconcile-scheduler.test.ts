@@ -117,6 +117,7 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     const logTick = vi.fn();
 
     const scheduler = createEmbeddingReconcileScheduler({
+      isModelReady: () => true,
       isHealthy: () => true,
       resolveActiveVaultId: () => "v1",
       getDb: () => sql,
@@ -161,6 +162,7 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
 
     const scheduler = createEmbeddingReconcileScheduler({
+      isModelReady: () => true,
       isHealthy: () => true,
       resolveActiveVaultId: () => "v1",
       getDb: () => sql,
@@ -191,6 +193,7 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     const queue = await openQueue();
 
     const scheduler = createEmbeddingReconcileScheduler({
+      isModelReady: () => true,
       isHealthy: () => true,
       resolveActiveVaultId: () => "v1",
       getDb: () => sql,
@@ -237,6 +240,7 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     const queue = await openQueue();
 
     const unhealthy = createEmbeddingReconcileScheduler({
+      isModelReady: () => true,
       isHealthy: () => false,
       resolveActiveVaultId: () => "v1",
       getDb: () => sql,
@@ -248,6 +252,7 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     unhealthy.dispose();
 
     const noVault = createEmbeddingReconcileScheduler({
+      isModelReady: () => true,
       isHealthy: () => true,
       resolveActiveVaultId: () => null,
       getDb: () => sql,
@@ -277,6 +282,7 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     );
 
     const scheduler = createEmbeddingReconcileScheduler({
+      isModelReady: () => true,
       isHealthy: () => true,
       resolveActiveVaultId: () => "v1",
       getDb: () => sql,
@@ -317,6 +323,7 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     const logs: Array<{ enqueued: number }> = [];
 
     const scheduler = createEmbeddingReconcileScheduler({
+      isModelReady: () => true,
       isHealthy: () => true,
       resolveActiveVaultId: () => "v1",
       getDb: () => sql,
@@ -354,6 +361,7 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     db = null;
 
     const scheduler = createEmbeddingReconcileScheduler({
+      isModelReady: () => true,
       isHealthy: () => true,
       resolveActiveVaultId: () => "v1",
       getDb: () => sql,
@@ -379,6 +387,7 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     let resolveCalls = 0;
 
     const scheduler = createEmbeddingReconcileScheduler({
+      isModelReady: () => true,
       isHealthy: () => true,
       resolveActiveVaultId: () => {
         resolveCalls += 1;
@@ -397,6 +406,56 @@ describe("createEmbeddingReconcileScheduler (#742 / #886)", () => {
     expect((await queue.stats()).pending).toBe(0);
 
     vaultId = "v1";
+    scheduler.wake();
+    await vi.waitFor(async () => {
+      expect((await queue.stats()).pending).toBe(1);
+    });
+    scheduler.dispose();
+  });
+
+  it("skips ticks until the model is ready, then catches up on wake", async () => {
+    const sql = await openIndex();
+    await insertItem({ id: "a.md", title: "A", description: "a" });
+    const queue = await openQueue();
+    let ready = false;
+    const scheduler = createEmbeddingReconcileScheduler({
+      isModelReady: () => ready,
+      isHealthy: () => true,
+      resolveActiveVaultId: () => "v1",
+      getDb: () => sql,
+      getModelId: () => EMBEDDING_MODEL_ID,
+      enqueueRefresh: enqueueRefresh(queue),
+      logTick: silentLogTick,
+    });
+    scheduler.start();
+    expect(await scheduler.runTick()).toBeNull();
+    expect(scheduler.isCatchUpActive()).toBe(false);
+    expect((await queue.stats()).pending).toBe(0);
+
+    ready = true;
+    scheduler.wake();
+    await vi.waitFor(async () => {
+      expect((await queue.stats()).pending).toBe(1);
+    });
+    scheduler.dispose();
+  });
+
+  it("re-runs a wake that arrived while a tick was in flight", async () => {
+    const sql = await openIndex();
+    await insertItem({ id: "a.md", title: "A", description: "a" });
+    const queue = await openQueue();
+    let ready = false;
+    const scheduler = createEmbeddingReconcileScheduler({
+      isModelReady: () => ready,
+      isHealthy: () => true,
+      resolveActiveVaultId: () => "v1",
+      getDb: () => sql,
+      getModelId: () => EMBEDDING_MODEL_ID,
+      enqueueRefresh: enqueueRefresh(queue),
+      logTick: silentLogTick,
+    });
+    scheduler.start();
+    ready = true;
     scheduler.wake();
     await vi.waitFor(async () => {
       expect((await queue.stats()).pending).toBe(1);

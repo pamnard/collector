@@ -67,6 +67,7 @@ export {
   type AdjacentItemRef,
   type AdjacentItemsResult,
   type SimilarItemHit,
+  type FindSimilarItemsResult,
   type FolderMoveSuggestion,
   type BootPort,
   type CollectorService,

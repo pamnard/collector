@@ -16,6 +16,16 @@ export function createJobStoreLifecycle(
     );
   }
 
+  /** Cancel persisted pending/running jobs of one type; only before the runner starts. */
+  async function cancelActiveByType(type: string, nowIso: string): Promise<number> {
+    return db.execute(
+      `UPDATE jobs
+       SET status = 'cancelled', updated_at = ?, finished_at = ?
+       WHERE type = ? AND status IN ('pending', 'running')`,
+      [nowIso, nowIso, type],
+    );
+  }
+
   /** Return a single claimed (running) job to pending — e.g. stop after claim, before execute. */
   async function releaseClaim(id: string, nowIso: string): Promise<void> {
     const changes = await db.execute(
@@ -151,6 +161,7 @@ export function createJobStoreLifecycle(
 
   return {
     reclaimRunning,
+    cancelActiveByType,
     releaseClaim,
     claimNext,
     markSucceeded,

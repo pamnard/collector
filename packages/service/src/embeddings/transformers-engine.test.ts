@@ -5,7 +5,6 @@ import { EMBEDDING_DIMS, EMBEDDING_MODEL_REVISION } from "@collector/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   TRANSFORMERS_ENCODE_BATCH_SIZE,
-  TransformersEmbeddingEngine,
 } from "./transformers-engine.js";
 
 describe("TransformersEmbeddingEngine", () => {
@@ -20,17 +19,28 @@ describe("TransformersEmbeddingEngine", () => {
     }
   });
 
-  it("rejects empty cacheDir", () => {
-    expect(() => new TransformersEmbeddingEngine({ cacheDir: "  " })).toThrow(
-      /non-empty cacheDir/,
+  it("throws before the model is ready without loading a pipeline", async () => {
+    const pipeline = vi.fn();
+    vi.doMock("@huggingface/transformers", () => ({ env: {}, pipeline }));
+    const { TransformersEmbeddingEngine: Engine } = await import(
+      "./transformers-engine.js"
     );
+    const engine = new Engine({
+      requireModelDir: () => {
+        throw new Error("embedding model is not ready");
+      },
+    });
+    await expect(engine.encode(["Garden roses"])).rejects.toThrow(/not ready/);
+    expect(pipeline).not.toHaveBeenCalled();
   });
 
-  it("creates cacheDir and passes it to transformers env + pipeline", async () => {
+  it("loads the pipeline from the local model directory only", async () => {
     cacheDir = await mkdtemp(join(tmpdir(), "collector-transformers-cache-"));
     const env = {
-      cacheDir: null as string | null,
-      allowLocalModels: true,
+      allowLocalModels: false,
+      allowRemoteModels: true,
+      useFSCache: true,
+      localModelPath: "",
     };
     const extractor = vi.fn(async (texts: string | string[]) => {
       const batch = Array.isArray(texts) ? texts : [texts];
@@ -47,15 +57,21 @@ describe("TransformersEmbeddingEngine", () => {
     const { TransformersEmbeddingEngine: Engine } = await import(
       "./transformers-engine.js"
     );
-    const engine = new Engine({ cacheDir });
+    const engine = new Engine({
+      requireModelDir: () => join(cacheDir, EMBEDDING_MODEL_REVISION),
+    });
     await engine.encode(["Garden roses"]);
 
-    expect(env.cacheDir).toBe(cacheDir);
-    expect(env.allowLocalModels).toBe(false);
+    expect(env).toEqual({
+      allowLocalModels: true,
+      allowRemoteModels: false,
+      useFSCache: false,
+      localModelPath: cacheDir,
+    });
     expect(pipeline).toHaveBeenCalledWith(
       "feature-extraction",
-      engine.modelId,
-      { cache_dir: cacheDir, revision: EMBEDDING_MODEL_REVISION },
+      EMBEDDING_MODEL_REVISION,
+      { dtype: "fp32", local_files_only: true },
     );
     expect(extractor).toHaveBeenCalledWith(["Garden roses"], {
       pooling: "mean",
@@ -85,7 +101,7 @@ describe("TransformersEmbeddingEngine", () => {
     const { TransformersEmbeddingEngine: Engine } = await import(
       "./transformers-engine.js"
     );
-    const engine = new Engine({ cacheDir });
+    const engine = new Engine({ requireModelDir: () => cacheDir });
 
     await expect(engine.encode(["first"])).rejects.toThrow(/download failed/);
     await expect(engine.encode(["retry"])).resolves.toHaveLength(1);
@@ -104,7 +120,7 @@ describe("TransformersEmbeddingEngine", () => {
     const { TransformersEmbeddingEngine: Engine } = await import(
       "./transformers-engine.js"
     );
-    const engine = new Engine({ cacheDir });
+    const engine = new Engine({ requireModelDir: () => cacheDir });
     await expect(engine.encode(["ok", "  "])).rejects.toThrow(/empty text/);
     expect(pipeline).not.toHaveBeenCalled();
   });
@@ -128,7 +144,7 @@ describe("TransformersEmbeddingEngine", () => {
     const { TransformersEmbeddingEngine: Engine } = await import(
       "./transformers-engine.js"
     );
-    const engine = new Engine({ cacheDir });
+    const engine = new Engine({ requireModelDir: () => cacheDir });
     const vectors = await engine.encode(["a", "b", "c"]);
 
     expect(extractor).toHaveBeenCalledTimes(1);
@@ -158,7 +174,7 @@ describe("TransformersEmbeddingEngine", () => {
     const { TransformersEmbeddingEngine: Engine } = await import(
       "./transformers-engine.js"
     );
-    const engine = new Engine({ cacheDir });
+    const engine = new Engine({ requireModelDir: () => cacheDir });
     const texts = Array.from(
       { length: TRANSFORMERS_ENCODE_BATCH_SIZE + 3 },
       (_, i) => `note ${i}`,
@@ -185,7 +201,7 @@ describe("TransformersEmbeddingEngine", () => {
     const { TransformersEmbeddingEngine: Engine } = await import(
       "./transformers-engine.js"
     );
-    const engine = new Engine({ cacheDir });
+    const engine = new Engine({ requireModelDir: () => cacheDir });
     await expect(engine.encode(["a", "b"])).rejects.toThrow(/dims mismatch/);
   });
 });
