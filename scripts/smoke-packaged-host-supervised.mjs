@@ -34,6 +34,7 @@ const child = spawn(
     env: {
       ...process.env,
       COLLECTOR_TEST_AGENT_IPC_PATH: ipcPath,
+      COLLECTOR_SMOKE_TRACE: "1",
     },
   },
 );

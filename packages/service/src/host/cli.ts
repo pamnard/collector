@@ -147,7 +147,13 @@ function readSupervisorHandshake(
 }
 
 async function main(argv: string[]): Promise<void> {
+  const trace = process.env.COLLECTOR_SMOKE_TRACE === "1"
+    ? (step: string) => console.error(`[smoke-trace] ${step}`)
+    : () => {};
+
+  trace("start");
   setProcessNonDumpable();
+  trace("nonDumpable ok");
 
   const [command, ...rest] = argv;
   if (command !== "serve") {
@@ -194,6 +200,7 @@ async function main(argv: string[]): Promise<void> {
     );
     process.exit(2);
   }
+  trace("handshake ok");
 
   let lock;
   try {
@@ -205,6 +212,7 @@ async function main(argv: string[]): Promise<void> {
     }
     throw error;
   }
+  trace("lock ok");
 
   const releaseLock = () => {
     lock.release();
@@ -218,6 +226,7 @@ async function main(argv: string[]): Promise<void> {
     process.exit(code);
   };
 
+  trace("starting service host");
   const service = await startServiceHost({
     dataDir,
     ...(configDir === undefined ? {} : { configDir }),
@@ -225,6 +234,7 @@ async function main(argv: string[]): Promise<void> {
     port,
     token: handshake.token,
   });
+  trace("service host started");
   console.log(formatServiceHostReadyLine(service));
 
   const shutdown = async (reason: string) => {
