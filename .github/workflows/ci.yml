@@ -69,6 +69,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
+          save-if: ${{ github.ref_type != 'tag' }}
       - name: Install Linux GTK/WebKit deps
         run: |
           sudo apt-get update
@@ -91,6 +92,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
+          save-if: ${{ github.ref_type != 'tag' }}
       - name: Install Linux GTK/WebKit deps
         run: |
           sudo apt-get update
@@ -113,6 +115,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
+          save-if: ${{ github.ref_type != 'tag' }}
       - run: cargo test --manifest-path src-tauri/Cargo.toml --lib -- host_runtime host_supervisor
 
   test-startup:

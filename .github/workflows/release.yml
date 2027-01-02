@@ -53,7 +53,8 @@ jobs:
           # Pin to Node 22: bundled host + better-sqlite3 native build.
           # `lts/*` floated to Node 26 and broke npm ci (better-sqlite3 rebuild).
           node-version: "22"
-          cache: npm
+          # Only Linux has an npm cache written on main by ci.yml.
+          cache: ${{ matrix.platform == 'ubuntu-22.04' && 'npm' || '' }}
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -62,6 +63,8 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
+          # Read-only: release-cache.yml writes this cache on main.
+          save-if: false
 
       - name: Install frontend dependencies
         run: npm ci
