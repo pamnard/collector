@@ -16,5 +16,17 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - run: npm ci
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install npm dependencies
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if npm ci; then
+              exit 0
+            fi
+            echo "npm ci failed (attempt $attempt); retrying..."
+            sleep $((attempt * 10))
+          done
+          echo "npm ci failed after retries" >&2
+          exit 1
       - run: npm run test:live-contracts
