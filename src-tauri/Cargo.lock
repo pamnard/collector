@@ -496,6 +496,7 @@ dependencies = [
 name = "collector"
 version = "0.1.45"
 dependencies = [
+ "dunce",
  "image",
  "serde",
  "serde_json",
