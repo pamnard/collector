@@ -553,49 +553,10 @@ SMOKE_DATA="$(mktemp -d "${TMPDIR:-/tmp}/collector-host-bundle-smoke.XXXXXX")"
 )
 
 echo "==> smoke: packaged host supervised READY + stdin EOF shutdown"
-SMOKE_DATA="$(mktemp -d "${TMPDIR:-/tmp}/collector-host-bundle-smoke.XXXXXX")"
 (
   set -euo pipefail
   cd "$HOST_OUT"
-  if [[ "$IS_WIN" -eq 1 ]]; then
-    SOCK_PATH="\\\\.\\pipe\\collector-bundle-smoke-$$"
-  else
-    SOCK_PATH="$SMOKE_DATA/agent.sock"
-  fi
-  COLLECTOR_TEST_AGENT_IPC_PATH="$SOCK_PATH" \
-    "./${NODE_BIN_NAME}" -e '
-const { spawn } = require("child_process");
-const fs = require("fs");
-const path = require("path");
-const dataDir = process.argv[1];
-const child = spawn(process.execPath, ["./cli.js", "serve", "--data-dir", dataDir, "--config-dir", path.join(dataDir, "config"), "--port", "0"], {
-  stdio: ["pipe", "pipe", "pipe"],
-  env: process.env,
-});
-child.stdin.write("COLLECTOR_SUPERVISOR_HANDSHAKE " + JSON.stringify({ version: 1, token: "0123456789abcdef0123456789abcdef" }) + "\n");
-let out = "";
-child.stdout.on("data", (c) => {
-  out += c.toString("utf8");
-  const idx = out.indexOf("COLLECTOR_SERVICE_READY ");
-  if (idx >= 0 && out.indexOf("\n", idx) >= 0) {
-    const line = out.slice(idx, out.indexOf("\n", idx));
-    const ready = JSON.parse(line.slice("COLLECTOR_SERVICE_READY ".length));
-    if (!ready.wsEventsUrl || !ready.baseUrl) process.exit(1);
-    if (fs.existsSync(path.join(dataDir, "collector-service.host-token"))) process.exit(1);
-    if (fs.existsSync(path.join(dataDir, "collector-service.base-url"))) process.exit(1);
-    const lockPath = path.join(dataDir, "collector-service.lock");
-    if (!fs.existsSync(lockPath) || fs.statSync(lockPath).size !== 0) process.exit(1);
-    child.stdin.end();
-  }
-});
-child.stderr.on("data", (c) => process.stderr.write(c));
-child.on("exit", (code) => {
-  if (code !== 0) process.exit(code || 1);
-  process.exit(0);
-});
-setTimeout(() => { child.kill("SIGKILL"); process.exit(1); }, 25000);
-' "$SMOKE_DATA"
-  rm -rf "$SMOKE_DATA"
+  "./${NODE_BIN_NAME}" "$ROOT/scripts/smoke-packaged-host-supervised.mjs" "$HOST_OUT"
   echo "    packaged host supervised READY → stdin EOF shutdown OK"
 )
 
