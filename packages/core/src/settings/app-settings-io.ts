@@ -2,6 +2,7 @@ import {
   APP_SETTINGS_FILE,
   DEFAULT_APP_SETTINGS,
   appSettingsSchema,
+  type AppLocale,
   type AppSettings,
 } from "@collector/shared";
 import type { FileSystemAdapter } from "../adapters/types.js";
@@ -15,6 +16,7 @@ export function appSettingsPath(configDir: string): string {
 export async function readAppSettings(
   fs: FileSystemAdapter,
   configDir: string,
+  detectLocale?: () => AppLocale,
 ): Promise<AppSettings | null> {
   const path = appSettingsPath(configDir);
   if (!(await fs.exists(path))) {
@@ -22,7 +24,16 @@ export async function readAppSettings(
   }
 
   const raw = await fs.readText(path);
-  return appSettingsSchema.parse(JSON.parse(raw));
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    parsed.locale === undefined &&
+    detectLocale !== undefined
+  ) {
+    return appSettingsSchema.parse({ ...parsed, locale: detectLocale() });
+  }
+  return appSettingsSchema.parse(parsed);
 }
 
 export async function writeAppSettings(

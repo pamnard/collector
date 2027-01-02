@@ -13,6 +13,7 @@ import { isInboxFolderName } from "@collector/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useFolderTree } from "../../hooks/useFolderTree";
+import { useI18n } from "../../i18n";
 import type { FolderActionId } from "../../lib/folder-action-catalog";
 import type { NavFilter } from "../../types/ui";
 import { isFolderFilter, navFilterKey } from "../../types/ui";
@@ -45,6 +46,7 @@ function CollectionFolderRow({
   onSelect: (filter: NavFilter) => void;
   onAction: (id: FolderActionId, folderPath: string) => void;
 }) {
+  const { t } = useI18n();
   const isAncestorOfActive = activeKey.startsWith(`folder:${node.path}/`);
   const [open, setOpen] = useState(isAncestorOfActive);
 
@@ -85,7 +87,7 @@ function CollectionFolderRow({
               onClick={() => setOpen((value) => !value)}
               className="flex size-6 shrink-0 items-center justify-center rounded-md bg-black/10 text-neutral-500 hover:bg-black/10 hover:text-neutral-900 dark:bg-white/10 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
               aria-expanded={open}
-              aria-label={open ? "Свернуть" : "Развернуть"}
+              aria-label={open ? t("item.hero.collapse") : t("item.hero.expand")}
             >
               {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             </button>
@@ -125,6 +127,7 @@ export function SidebarCollections({
   onSelect,
   vaultRevision,
 }: SidebarCollectionsProps) {
+  const { t } = useI18n();
   const { openCreate } = useShell();
   const folders = useFolderTree(vaultRevision);
   const activeKey = navFilterKey(activeFilter);
@@ -143,8 +146,8 @@ export function SidebarCollections({
           variant="outline"
           size="icon-sm"
           className="bg-transparent dark:bg-transparent"
-          aria-label="Новая заметка"
-          title="Новая заметка"
+          aria-label={t("folder.actions.newNote")}
+          title={t("folder.actions.newNote")}
           onClick={() =>
             openCreate(
               isFolderFilter(activeFilter)
@@ -160,8 +163,8 @@ export function SidebarCollections({
           variant="outline"
           size="icon-sm"
           className="bg-transparent dark:bg-transparent"
-          aria-label="Новая папка"
-          title="Новая папка"
+          aria-label={t("folder.actions.newFolder")}
+          title={t("folder.actions.newFolder")}
           onClick={() => crud.setCreateFolderOpen(true)}
         >
           <FolderPlus size={16} />

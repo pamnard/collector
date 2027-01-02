@@ -1,4 +1,4 @@
-/** Same chrome as «Добавить»: secondary, no border. */
+/** Same chrome as "Add" button: secondary, no border. */
 export const headerChromeBtn =
   "dark:bg-neutral-700 dark:hover:bg-neutral-600 dark:text-neutral-100";
 

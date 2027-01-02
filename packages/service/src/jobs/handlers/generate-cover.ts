@@ -5,11 +5,12 @@ import {
   listItemMediaWithPaths,
   type VaultContext,
 } from "@collector/core";
-import type { GeneratedCover, MediaType } from "@collector/shared";
+import type { AppLocale, GeneratedCover, MediaType } from "@collector/shared";
 import {
   generateCoverIdempotencyKey,
   generateCoverIdempotencyKeyPrefix,
   generateCoverJobType,
+  translate,
   type GenerateCoverJobPayload,
   folderPathFromItemPath,
 } from "@collector/shared";
@@ -52,6 +53,7 @@ export function createGenerateCoverHandler(deps: {
   onVaultPresentationChanged?: (
     payload: VaultPresentationChangedPayload,
   ) => void;
+  getLocale?: () => AppLocale;
 }): TypedJobHandler<typeof generateCoverJobType.payload> {
   return async (job): Promise<JobHandlerResult> => {
     const {
@@ -128,8 +130,10 @@ export function createGenerateCoverHandler(deps: {
         return {
           status: "fail",
           retryable: false,
-          error:
-            "Не удалось создать обложку: формат файла не поддерживается или файл повреждён",
+          error: translate(
+            deps.getLocale?.() ?? "en",
+            "service.coverUnsupportedOrCorrupt",
+          ),
         };
       }
 

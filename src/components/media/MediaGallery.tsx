@@ -3,6 +3,7 @@ import type { MediaWithPath } from "@collector/core";
 import type { ItemFile } from "@collector/shared";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useI18n } from "../../i18n";
 import { MediaGalleryListRow } from "./MediaGalleryListRow";
 import { MediaGalleryVisualTile } from "./MediaGalleryVisualTile";
 import { ItemDetailAsideSection } from "../items/ItemDetailAsideSection";
@@ -22,6 +23,7 @@ export function MediaGallery({
   onUpdated,
   onPlayMedia,
 }: MediaGalleryProps) {
+  const { t } = useI18n();
   const {
     inputRef,
     files,
@@ -48,8 +50,8 @@ export function MediaGallery({
             setPendingDelete(null);
           }
         }}
-        title={pendingDelete?.filename.trim() || "Файл"}
-        description="Удалить файл?"
+        title={pendingDelete?.filename.trim() || t("media.fallbackFile")}
+        description={t("media.deleteConfirm")}
         busy={isDeleting}
         onConfirm={handleConfirmDelete}
       />
@@ -57,7 +59,7 @@ export function MediaGallery({
       <ItemDetailAsideSection
         title={
           <>
-            Медиа
+            {t("media.title")}
             <Badge
               variant="ghost"
               className="h-5 min-w-5 shrink-0 px-1.5 text-xs font-medium tabular-nums text-neutral-500 dark:text-neutral-400"
@@ -79,7 +81,7 @@ export function MediaGallery({
 
           {files.length === 0 ? (
             <p className="text-neutral-500 dark:text-neutral-400 text-sm">
-              Нет прикреплённых файлов.
+              {t("media.empty")}
             </p>
           ) : (
             <div className="space-y-3">
@@ -121,7 +123,7 @@ export function MediaGallery({
             className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-black/10 dark:border-white/10 px-3 py-1.5 text-sm hover:bg-neutral-100/65 dark:hover:bg-neutral-700/65 disabled:opacity-50"
           >
             <ImagePlus size={16} />
-            {isUploading ? "Загрузка…" : "Добавить"}
+            {isUploading ? t("media.uploading") : t("media.addButton")}
           </button>
         </div>
       </ItemDetailAsideSection>

@@ -1,4 +1,4 @@
-import { TELEGRAM_WEBHOOK_BLOCKS_POLLING_MESSAGE } from "./constants.js";
+import { translate, type AppLocale } from "@collector/shared";
 
 export class TelegramBotApiError extends Error {
   readonly statusCode?: number;
@@ -48,10 +48,13 @@ export function isTelegramWebhookConflictError(error: unknown): boolean {
   return /webhook/i.test(text) || /Conflict:.*getUpdates/i.test(text);
 }
 
-/** User-facing Russian message for settings / sync errors. */
-export function formatTelegramSyncError(error: unknown): string {
+/** User-facing message for settings / sync errors. */
+export function formatTelegramSyncError(
+  error: unknown,
+  locale: AppLocale = "en",
+): string {
   if (isTelegramWebhookConflictError(error)) {
-    return TELEGRAM_WEBHOOK_BLOCKS_POLLING_MESSAGE;
+    return translate(locale, "service.telegramWebhookConflict");
   }
   if (error instanceof Error) {
     return error.message;

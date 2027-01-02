@@ -1,4 +1,4 @@
-import type { ContentType } from "@collector/shared";
+import { translate, type AppLocale, type ContentType } from "@collector/shared";
 import {
   FileText,
   Link2,
@@ -12,16 +12,12 @@ import {
 } from "lucide-react";
 import type { PropertyKind } from "../../lib/frontmatter-property-kind";
 
-export const CONTENT_TYPE_LABELS: Record<ContentType, string> = {
-  article: "Статья",
-  video: "Видео",
-  image: "Изображение",
-  note: "Заметка",
-  bookmark: "Закладка",
-  pdf: "PDF",
-  audio: "Аудио",
-  other: "Другое",
-};
+export function getContentTypeLabel(
+  type: ContentType,
+  locale: AppLocale = "en",
+): string {
+  return translate(locale, `contentTypes.${type}`);
+}
 
 export const KIND_ICON: Record<PropertyKind, typeof Type> = {
   text: Type,
@@ -45,17 +41,24 @@ export type ProductPropertyKey =
   | "created_at"
   | "updated_at";
 
-export const PRODUCT_PROPERTY_ROWS: Array<{
-  key: ProductPropertyKey;
-  label: string;
-}> = [
-  { key: "description", label: "Описание" },
-  { key: "content_type", label: "Тип" },
-  { key: "url", label: "URL" },
-  { key: "folder_path", label: "Папка" },
-  { key: "tags", label: "Теги" },
-  { key: "created_at", label: "Создано" },
-  { key: "updated_at", label: "Обновлено" },
+export function getProductPropertyLabel(
+  key: ProductPropertyKey,
+  locale: AppLocale = "en",
+): string {
+  if (key === "url") {
+    return translate(locale, "item.form.url");
+  }
+  return translate(locale, `item.fields.${key}`);
+}
+
+export const PRODUCT_PROPERTY_ROWS: ProductPropertyKey[] = [
+  "description",
+  "content_type",
+  "url",
+  "folder_path",
+  "tags",
+  "created_at",
+  "updated_at",
 ];
 
 /** YYYY-MM-DD for `<input type="date">` when value starts with an ISO date. */

@@ -54,7 +54,7 @@ describe("reportEnqueueFailure (#639)", () => {
       {
         id: "enqueue-failed:vaultIndexSync:fixed-id",
         type: "vaultIndexSync",
-        summary: "Не удалось поставить задачу в очередь",
+        summary: "Failed to enqueue job",
         detail: "vaultIndexSync: db locked",
         attempts: 0,
       },

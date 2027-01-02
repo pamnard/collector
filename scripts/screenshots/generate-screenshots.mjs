@@ -21,6 +21,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -206,7 +207,7 @@ async function ensureTheme(page, targetTheme) {
     return;
   }
   const label =
-    targetTheme === "dark" ? "Включить тёмную тему" : "Включить светлую тему";
+    targetTheme === "dark" ? "Switch to dark theme" : "Switch to light theme";
   await page.getByRole("button", { name: label }).click();
   await page.waitForFunction(
     (wantDark) => document.documentElement.classList.contains("dark") === wantDark,
@@ -217,7 +218,7 @@ async function ensureTheme(page, targetTheme) {
 }
 
 async function ensureViewMode(page, mode) {
-  const label = mode === "grid" ? "Сетка" : "Таблица";
+  const label = mode === "grid" ? "Grid" : "Table";
   const btn = page.getByRole("button", { name: label, exact: true });
   if (await btn.count()) {
     await btn.first().click();
@@ -316,6 +317,8 @@ async function main() {
   const configDir = join(workDir, "config");
   mkdirSync(dataDir, { recursive: true });
   mkdirSync(configDir, { recursive: true });
+  // Selectors below and published screenshots expect the English UI.
+  writeFileSync(join(configDir, "settings.json"), JSON.stringify({ locale: "en" }));
 
   let host = null;
   let distServer = null;
@@ -358,6 +361,7 @@ async function main() {
       viewport: VIEWPORT,
       deviceScaleFactor: scale,
       colorScheme: "dark",
+      locale: "en-US",
     });
 
     await context.addInitScript(
@@ -454,7 +458,7 @@ async function main() {
     // 1. hero-dark: Dark theme, expanded multi-level folders, masonry grid
     if (shouldRun("hero-dark")) {
       await ensureTheme(page, "dark");
-      await openSidebarTab("Коллекции");
+      await openSidebarTab("Collections");
       await expandAllFolders(page);
       await ensureViewMode(page, "grid");
       await waitForSettledUi(page, 600);
@@ -464,7 +468,7 @@ async function main() {
     // 2. hero-light: Light theme, masonry grid
     if (shouldRun("hero-light")) {
       await ensureTheme(page, "light");
-      await openSidebarTab("Коллекции");
+      await openSidebarTab("Collections");
       await expandAllFolders(page);
       await ensureViewMode(page, "grid");
       await waitForSettledUi(page, 600);
@@ -475,7 +479,7 @@ async function main() {
     // 3. feature-folders: Top-left corner of window showing folder tree + grid edge
     if (shouldRun("feature-folders")) {
       await ensureTheme(page, "dark");
-      await openSidebarTab("Коллекции");
+      await openSidebarTab("Collections");
       await expandAllFolders(page);
       await ensureViewMode(page, "grid");
       await waitForSettledUi(page, 450);
@@ -493,13 +497,13 @@ async function main() {
     // 4. feature-tags: Top-left corner of window showing Tags panel + filtered cards
     if (shouldRun("feature-tags")) {
       await ensureTheme(page, "dark");
-      await openSidebarTab("Теги");
+      await openSidebarTab("Tags");
       await page.waitForTimeout(300);
       const tagBtn = page.locator("button", { hasText: "local-first" }).first();
       if (await tagBtn.count()) {
         await tagBtn.click();
       }
-      await openSidebarTab("Теги");
+      await openSidebarTab("Tags");
       await waitForSettledUi(page, 450);
       await captureCornerShot({
         browser,
@@ -515,9 +519,9 @@ async function main() {
     // 5. feature-search: Top-left corner of window showing FTS5 search panel + results
     if (shouldRun("feature-search")) {
       await ensureTheme(page, "dark");
-      await openSidebarTab("Поиск");
+      await openSidebarTab("Search");
       await page.waitForTimeout(250);
-      const searchInput = page.locator('input[placeholder*="Поиск"]').first();
+      const searchInput = page.locator('input[placeholder*="Search"]').first();
       await searchInput.fill("Local-First");
       await page.waitForFunction(
         () => document.querySelectorAll("ul li button").length >= 3,
@@ -540,7 +544,7 @@ async function main() {
       await ensureTheme(page, "dark");
       await page.goto(`${distServer.baseUrl}/`, { waitUntil: "domcontentloaded" });
       await waitForDashboardCards(page);
-      await openSidebarTab("Коллекции");
+      await openSidebarTab("Collections");
       await expandAllFolders(page);
       await ensureViewMode(page, "table");
       await page.waitForSelector("table", { timeout: 15_000 });
@@ -594,7 +598,7 @@ async function main() {
         timeout: 20_000,
       });
       await scrollArticleToBottom();
-      const relatedTab = page.getByRole("tab", { name: "Релевантные" }).first();
+      const relatedTab = page.getByRole("tab", { name: "Related" }).first();
       await relatedTab.waitFor({ state: "visible", timeout: 15_000 });
       await relatedTab.click();
       await page.waitForFunction(
@@ -615,10 +619,10 @@ async function main() {
         `${distServer.baseUrl}/item/${SHOWCASE_IDS.architectureMermaid}`,
         { waitUntil: "domcontentloaded" },
       );
-      await page.waitForSelector('button[aria-label="Исходный текст"]', {
+      await page.waitForSelector('button[aria-label="Source text"]', {
         timeout: 20_000,
       });
-      await page.getByRole("button", { name: "Исходный текст" }).click();
+      await page.getByRole("button", { name: "Source text" }).click();
       await page.waitForSelector(".cm-editor", { timeout: 15_000 });
       await waitForSettledUi(page, 500);
       await captureShot({ browser, page, name: "source-editor", outDir, scale });

@@ -293,7 +293,7 @@ describe("generateCover job (#636 / #640)", () => {
       status: "fail",
       retryable: false,
       error:
-        "Не удалось создать обложку: формат файла не поддерживается или файл повреждён",
+        "Failed to generate cover: unsupported format or corrupted file",
     });
     expect(applyItemCover).not.toHaveBeenCalled();
   });

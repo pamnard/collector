@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { FolderTreeNode } from "@collector/core";
+import { useI18n } from "../../i18n";
 import {
   isIllegalMoveParent,
   listFolderParentChoices,
@@ -21,6 +22,7 @@ export function MoveFolderDialog({
   tree,
   onConfirm,
 }: MoveFolderDialogProps) {
+  const { t } = useI18n();
   const destinations = useMemo(
     () =>
       listFolderParentChoices(tree).map((row) => ({
@@ -35,18 +37,18 @@ export function MoveFolderDialog({
     <FolderDestinationDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Переместить папку"
+      title={t("folder.dialogs.moveFolderTitle")}
       description={
         <>
-          Выберите новую родительскую папку для{" "}
+          {t("folder.dialogs.moveFolderDescriptionPrefix")}{" "}
           <span className="break-all font-medium text-foreground">
             {folderPath}
           </span>
-          . Корень хранилища — «/».
+          {t("folder.dialogs.moveFolderDescriptionSuffix")}
         </>
       }
       destinations={destinations}
-      listAriaLabel="Папка назначения"
+      listAriaLabel={t("folder.dialogs.destinationAria")}
       onConfirm={onConfirm}
     />
   );

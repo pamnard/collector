@@ -5,7 +5,7 @@
 
 import type { Subscription } from "@collector/api";
 import { subscriptionFromTeardown } from "@collector/api";
-import type { AppSettings } from "@collector/shared";
+import type { AppLocale, AppSettings } from "@collector/shared";
 import {
   createDefaultAppSettings,
   mergeAppSettings,
@@ -21,6 +21,7 @@ export interface AppSettingsServiceDeps {
   readLegacySettings: () => Partial<AppSettings>;
   readDevMockSettings: () => AppSettings | null;
   writeDevMockSettings: (settings: AppSettings) => void;
+  detectSystemLocale?: () => AppLocale;
 }
 
 export interface AppSettingsService {
@@ -43,6 +44,12 @@ export function createAppSettingsService(
     }
   };
 
+  const initialSettings = (locale: AppLocale | undefined): AppSettings =>
+    mergeAppSettings(createDefaultAppSettings(), {
+      ...(locale ? { locale } : {}),
+      ...deps.readLegacySettings(),
+    });
+
   const ensureAppSettings = async (): Promise<AppSettings> => {
     if (deps.isDevMock()) {
       if (cache) {
@@ -55,10 +62,7 @@ export function createAppSettingsService(
         return cache;
       }
 
-      cache = mergeAppSettings(
-        createDefaultAppSettings(),
-        deps.readLegacySettings(),
-      );
+      cache = initialSettings(deps.detectSystemLocale?.());
       deps.writeDevMockSettings(cache);
       return cache;
     }
@@ -68,14 +72,13 @@ export function createAppSettingsService(
     }
 
     const dir = await deps.ensureConfigDir();
-    const stored = await readAppSettings(deps.fs, dir);
+    const stored = await readAppSettings(deps.fs, dir, deps.detectSystemLocale);
     if (stored) {
       cache = stored;
       return cache;
     }
 
-    const legacy = deps.readLegacySettings();
-    cache = mergeAppSettings(createDefaultAppSettings(), legacy);
+    cache = initialSettings(deps.detectSystemLocale?.());
     await writeAppSettings(deps.fs, dir, cache);
     return cache;
   };

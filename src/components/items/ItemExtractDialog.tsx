@@ -1,4 +1,5 @@
 import type { ExtractCandidate } from "@collector/api";
+import { useI18n } from "../../i18n";
 import { formatImportCandidateLabel } from "../../lib/item-actions";
 import { Button } from "../ui/button";
 import {
@@ -25,6 +26,7 @@ export function ItemExtractDialog({
   onOpenChange,
   onConfirm,
 }: ItemExtractDialogProps) {
+  const { t } = useI18n();
   return (
     <Dialog
       open={open}
@@ -37,9 +39,9 @@ export function ItemExtractDialog({
     >
       <DialogContent showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>Импорт</DialogTitle>
+          <DialogTitle>{t("item.importDialogTitle")}</DialogTitle>
           <DialogDescription>
-            Выберите, что скачать в эту заметку.
+            {t("item.importDialogDescription")}
           </DialogDescription>
         </DialogHeader>
         <ul className="flex max-h-72 flex-col gap-2 overflow-y-auto">
@@ -73,7 +75,7 @@ export function ItemExtractDialog({
             disabled={busy}
             onClick={() => onOpenChange(false)}
           >
-            Отмена
+            {t("common.cancel")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,3 +1,5 @@
+import { translate, type AppLocale } from "@collector/shared";
+
 export type ItemActionId =
   | "move"
   | "rename"
@@ -14,14 +16,30 @@ export type ItemActionDef = {
   label: string;
 };
 
+const ITEM_ACTION_KEYS = {
+  move: "item.actions.move",
+  rename: "item.actions.rename",
+  import: "item.actions.import",
+  exportPdf: "item.actions.exportPdf",
+  lint: "item.actions.lint",
+  delete: "item.actions.delete",
+} as const;
+
+export function getItemActionLabel(
+  id: ItemActionId,
+  locale: AppLocale = "en",
+): string {
+  return translate(locale, ITEM_ACTION_KEYS[id]);
+}
+
 /** Stable catalog order. More groups/actions land via #289 children. */
-export const ITEM_ACTION_ORDER: readonly ItemActionDef[] = [
-  { id: "move", group: "manage", label: "Переместить файл в…" },
-  { id: "rename", group: "modify", label: "Переименовать" },
-  { id: "import", group: "modify", label: "Импорт" },
-  { id: "exportPdf", group: "modify", label: "Экспортировать в PDF" },
-  { id: "lint", group: "modify", label: "Линт файла" },
-  { id: "delete", group: "modify", label: "Удалить" },
+export const ITEM_ACTION_ORDER: readonly Omit<ItemActionDef, "label">[] = [
+  { id: "move", group: "manage" },
+  { id: "rename", group: "modify" },
+  { id: "import", group: "modify" },
+  { id: "exportPdf", group: "modify" },
+  { id: "lint", group: "modify" },
+  { id: "delete", group: "modify" },
 ] as const;
 
 export type ListItemActionsOptions = {
@@ -44,10 +62,14 @@ export function isItemActionEnabled(
 
 export function listEnabledItemActions(
   options: ListItemActionsOptions = {},
+  locale: AppLocale = "en",
 ): ItemActionDef[] {
   return ITEM_ACTION_ORDER.filter((action) =>
     isItemActionEnabled(action.id, options),
-  );
+  ).map((action) => ({
+    ...action,
+    label: getItemActionLabel(action.id, locale),
+  }));
 }
 
 /** Consecutive same-group actions become one section (for menu separators). */

@@ -12,6 +12,7 @@ import {
   AttachmentTrigger,
 } from "@/components/ui/attachment";
 import { toDisplayAssetSrc } from "../../utils/asset-src";
+import { useI18n } from "../../i18n";
 import { MediaContextMenu, mediaContextMenuKind } from "./MediaContextMenu";
 import { fileTypeLabel, NonImageIcon } from "./media-gallery-helpers";
 
@@ -32,6 +33,7 @@ export function MediaGalleryVisualTile({
   onRequestDelete,
   onPlayMedia,
 }: MediaGalleryVisualTileProps) {
+  const { t } = useI18n();
   const isVideo = file.media_type === "video";
   const src = toDisplayAssetSrc(file.absolute_path);
   const [imgFailed, setImgFailed] = useState(false);
@@ -97,15 +99,15 @@ export function MediaGalleryVisualTile({
         </AttachmentContent>
         <AttachmentActions className="opacity-0 transition-opacity group-hover/attachment:opacity-100 group-focus-within/attachment:opacity-100">
           <AttachmentAction
-            aria-label={`Сделать обложкой ${file.filename}`}
-            title="Сделать обложкой"
+            aria-label={t("media.setAsCoverFile", { filename: file.filename })}
+            title={t("media.setAsCover")}
             disabled={coverBusy}
             onClick={() => onSetCover(file.id)}
           >
             <Star />
           </AttachmentAction>
           <AttachmentAction
-            aria-label={`Удалить ${file.filename}`}
+            aria-label={t("media.deleteFile", { filename: file.filename })}
             onClick={() => onRequestDelete(file)}
           >
             <Trash2 />
@@ -113,7 +115,7 @@ export function MediaGalleryVisualTile({
         </AttachmentActions>
         {isVideo && onPlayMedia ? (
           <AttachmentTrigger
-            aria-label={`Смотреть ${file.filename}`}
+            aria-label={t("media.watchFile", { filename: file.filename })}
             onClick={() => onPlayMedia(file)}
           />
         ) : null}

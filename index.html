@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/bookmark-mark.svg" />
@@ -7,12 +7,21 @@
     <title>Collector</title>
     <script>
       (() => {
-        const stored = localStorage.getItem("theme");
+        const storedTheme = localStorage.getItem("theme");
         const dark =
-          stored === "dark" ||
-          (stored !== "light" &&
+          storedTheme === "dark" ||
+          (storedTheme !== "light" &&
             window.matchMedia("(prefers-color-scheme: dark)").matches);
         if (dark) document.documentElement.classList.add("dark");
+
+        const storedLocale = localStorage.getItem("locale");
+        if (storedLocale === "ru" || storedLocale === "en") {
+          document.documentElement.lang = storedLocale;
+        } else {
+          const nav = (navigator.language || "").toLowerCase();
+          document.documentElement.lang =
+            nav === "ru" || nav.startsWith("ru-") ? "ru" : "en";
+        }
       })();
     </script>
   </head>

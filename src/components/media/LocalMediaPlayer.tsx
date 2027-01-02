@@ -22,6 +22,7 @@ import { useAlerts } from "../alerts/AlertBusProvider";
 import { openVaultMediaInDefaultApp } from "../../lib/desktop-media-actions";
 import { isEditableTarget } from "../../lib/desktop-context-menu-guard";
 import type { PlayableMediaKind } from "../../utils/local-media-playback";
+import { t } from "../../i18n";
 import {
   PLAYBACK_RATES,
   formatMediaTime,
@@ -30,8 +31,6 @@ import {
 } from "./use-local-media-player";
 
 export const MEDIA_PLAYBACK_ERROR_ALERT_ID = "media-playback-error";
-
-const OPEN_IN_DEFAULT_APP_LABEL = "Открыть в программе по умолчанию";
 
 export type LocalMediaPlayerProps = {
   src: string;
@@ -53,8 +52,8 @@ function playbackErrorMessage(
     <div className="flex flex-wrap items-center gap-2">
       <span>
         {kind === "video"
-          ? "Не удалось воспроизвести видео"
-          : "Не удалось воспроизвести аудио"}
+          ? t("media.videoPlayError")
+          : t("media.audioPlayError")}
       </span>
       {onOpenExternal && sourcePath ? (
         <button
@@ -62,7 +61,7 @@ function playbackErrorMessage(
           onClick={onOpenExternal}
           className="rounded-lg border border-red-500/40 px-3 py-1 hover:bg-red-500/10 transition-colors"
         >
-          {OPEN_IN_DEFAULT_APP_LABEL}
+          {t("media.openInDefaultApp")}
         </button>
       ) : null}
     </div>
@@ -205,7 +204,7 @@ export function LocalMediaPlayer({
       onMouseMove={revealControls}
     >
       <Slider
-        aria-label="Перемотка"
+        aria-label={t("media.seekAria")}
         min={0}
         max={Math.max(duration, 0.1)}
         step={0.1}
@@ -223,7 +222,7 @@ export function LocalMediaPlayer({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label={playing ? "Пауза" : "Смотреть"}
+          aria-label={playing ? t("media.pauseAria") : t("media.playAria")}
           className="text-white hover:bg-white/10 hover:text-white"
           onClick={togglePlay}
         >
@@ -236,14 +235,18 @@ export function LocalMediaPlayer({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label={muted || volume === 0 ? "Включить звук" : "Выключить звук"}
+          aria-label={
+            muted || volume === 0
+              ? t("media.unmuteAria")
+              : t("media.muteAria")
+          }
           className="text-white hover:bg-white/10 hover:text-white"
           onClick={toggleMute}
         >
           {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
         </Button>
         <Slider
-          aria-label="Громкость"
+          aria-label={t("media.volumeAria")}
           min={0}
           max={1}
           step={0.01}
@@ -284,7 +287,7 @@ export function LocalMediaPlayer({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label={OPEN_IN_DEFAULT_APP_LABEL}
+            aria-label={t("media.openInDefaultApp")}
             className="text-white hover:bg-white/10 hover:text-white"
             onClick={() => {
               void openVaultMediaInDefaultApp(alerts, sourcePath);
@@ -299,7 +302,7 @@ export function LocalMediaPlayer({
             variant="ghost"
             size="icon"
             aria-label={
-              isFullscreen ? "Выйти из полного экрана" : "Полный экран"
+              isFullscreen ? t("media.exitFullscreen") : t("media.fullscreen")
             }
             className="ml-auto text-white hover:bg-white/10 hover:text-white"
             onClick={toggleFullscreen}
@@ -382,7 +385,7 @@ export function LocalMediaPlayer({
         <button
           type="button"
           data-testid="media-center-play"
-          aria-label="Смотреть"
+          aria-label={t("media.playAria")}
           className="absolute left-1/2 top-1/2 z-[1] flex size-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/65 text-white shadow-lg transition-colors hover:bg-black/80"
           onClick={(event) => {
             event.stopPropagation();

@@ -6,6 +6,7 @@ import {
 import { inferMediaType } from "@collector/shared";
 import { cn } from "@/lib/utils";
 import { LocalMediaPlayer } from "../media/LocalMediaPlayer";
+import { useI18n } from "../../i18n";
 import { MediaContextMenu } from "../media/MediaContextMenu";
 import { useMediaOverlay } from "../media/MediaOverlayContext";
 import { resolveLocalVaultMediaPath } from "../../lib/desktop-media-actions";
@@ -50,6 +51,7 @@ export function MarkdownImage({
   style,
   ...imgProps
 }: MarkdownImageProps) {
+  const { t } = useI18n();
   const overlay = useMediaOverlay();
   const displaySrc = src ? resolveMarkdownImageSrc(src) : src;
   const sourcePath = src ? resolveLocalVaultMediaPath(src) : null;
@@ -115,7 +117,11 @@ export function MarkdownImage({
         tabIndex={canOpen ? 0 : undefined}
         role={canOpen ? "button" : undefined}
         aria-label={
-          canOpen ? (alt?.trim() ? `Открыть: ${alt}` : "Открыть изображение") : alt
+          canOpen
+            ? alt?.trim()
+              ? t("content.openImagePrefix", { alt })
+              : t("content.openImageFallback")
+            : alt
         }
         className={cn(
           "block h-auto w-full max-w-full",

@@ -20,6 +20,7 @@ import { MediaPlayerOverlay } from "../components/media/MediaPlayerOverlay";
 import { ConfirmDialog } from "../components/ui/confirm-dialog";
 import { Spinner } from "../components/ui/spinner";
 import { useFolderTree } from "../hooks/useFolderTree";
+import { t } from "../i18n";
 import { useItemDetail } from "../hooks/useItemDetail";
 import { useItemDetailChrome } from "../hooks/useItemDetailChrome";
 import { useMediaPlayerOverlay } from "../hooks/useMediaPlayerOverlay";
@@ -186,7 +187,7 @@ export function ItemDetailPage() {
       alerts.upsert(MEDIA_PLAY_OPEN_ERROR_ID, {
         tone: "danger",
         dismissible: true,
-        message: "Не удалось открыть видео",
+        message: t("item.openVideoError"),
         detail: message,
       });
     });
@@ -228,8 +229,8 @@ export function ItemDetailPage() {
       <ConfirmDialog
         open={deleteConfirmOpen}
         onOpenChange={setDeleteConfirmOpen}
-        title={item?.title.trim() || "Элемент"}
-        description="Удалить элемент без возможности восстановления?"
+        title={item?.title.trim() || t("item.fallbackTitle")}
+        description={t("item.deleteConfirm")}
         busy={isDeleting}
         onConfirm={handleConfirmDelete}
       />
@@ -303,7 +304,7 @@ export function ItemDetailPage() {
                         value={sourceText}
                         onChange={setSourceText}
                         withFrontmatter
-                        ariaLabel="Исходный markdown"
+                        ariaLabel={t("item.sourceMarkdownAria")}
                       />
                     </Suspense>
                   </div>
@@ -320,7 +321,7 @@ export function ItemDetailPage() {
             <header className="min-w-0">
               <div className="mx-auto w-full max-w-[900px]">
                 <h1 className="text-3xl font-bold tracking-tight leading-normal">
-                  {knownTitle.trim() || "Без названия"}
+                  {knownTitle.trim() || t("item.untitledFallback")}
                 </h1>
               </div>
             </header>

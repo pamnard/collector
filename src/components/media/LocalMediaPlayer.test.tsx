@@ -100,11 +100,11 @@ describe("LocalMediaPlayer", () => {
     const video = document.querySelector("video");
     expect(video).toBeTruthy();
     expect(video?.hasAttribute("controls")).toBe(false);
-    expect(screen.getAllByLabelText("Смотреть").length).toBeGreaterThanOrEqual(
+    expect(screen.getAllByLabelText("Play").length).toBeGreaterThanOrEqual(
       1,
     );
-    expect(screen.getByLabelText("Перемотка")).toBeTruthy();
-    expect(screen.getByLabelText("Громкость")).toBeTruthy();
+    expect(screen.getByLabelText("Seek")).toBeTruthy();
+    expect(screen.getByLabelText("Volume")).toBeTruthy();
   });
 
   it("shows center play button while paused and hides it while playing", async () => {
@@ -168,7 +168,7 @@ describe("LocalMediaPlayer", () => {
       configurable: true,
       get: () => true,
     });
-    fireEvent.click(screen.getAllByLabelText("Смотреть")[0]!);
+    fireEvent.click(screen.getAllByLabelText("Play")[0]!);
     await waitFor(() => {
       expect(play).toHaveBeenCalled();
     });
@@ -199,11 +199,11 @@ describe("LocalMediaPlayer", () => {
     fireEvent.error(video);
     await waitFor(() => {
       expect(screen.getByTestId("alert-probe").textContent).toContain(
-        "Не удалось воспроизвести видео",
+        "Failed to play video",
       );
     });
     expect(
-      screen.getByText("Открыть в программе по умолчанию"),
+      screen.getByText("Open in default app"),
     ).toBeTruthy();
   });
 

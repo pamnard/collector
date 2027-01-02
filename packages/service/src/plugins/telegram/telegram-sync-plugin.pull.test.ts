@@ -223,7 +223,7 @@ describe("createTelegramSyncPlugin pull (#415 / #433 / #922)", () => {
     const pulled = await plugin.pull(null);
     expect(pulled.items).toHaveLength(1);
     expect(pulled.items[0]?.remoteId).toBe("100:1");
-    expect(pulled.warnings?.some((w) => /20 МБ/.test(w))).toBe(true);
+    expect(pulled.warnings?.some((w) => /20 MB/.test(w))).toBe(true);
     const cfg = await loadTelegramPluginConfig(fs, dataDir, "v1");
     expect(cfg.last_pull_warnings.length).toBeGreaterThan(0);
   });

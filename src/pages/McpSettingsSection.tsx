@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { COLLECTOR_MCP_TOOLS } from "@collector/mcp/tools-catalog";
 import { useAlerts } from "../components/alerts/AlertBusProvider";
 import { errorMessage } from "../components/alerts/alert-store";
+import { useI18n } from "../i18n";
 import {
   buildMcpClientConfigJson,
   getMcpStdioCommand,
@@ -16,6 +17,7 @@ const MCP_ERROR_ID = "mcp-error";
 
 export function McpSettingsSection() {
   const alerts = useAlerts();
+  const { t } = useI18n();
   const [command, setCommand] = useState<string | null>(null);
 
   useEffect(() => {
@@ -47,29 +49,27 @@ export function McpSettingsSection() {
     <div className="max-w-2xl pb-4 md:pb-8">
       <section className="rounded-lg border border-black/10 dark:border-white/10 divide-y divide-black/10 dark:divide-white/10">
         <div className="p-4 space-y-2">
-          <p className="font-medium">Зачем это</p>
+          <p className="font-medium">{t("settings.mcp.whyTitle")}</p>
           <p className="text-neutral-500 dark:text-neutral-400">
-            Можно подключить Collector к ассистенту (Cursor, Claude Desktop и
-            другим). Пока приложение открыто, ассистент сможет искать и менять
-            заметки в твоём хранилище.
+            {t("settings.mcp.whyBody")}
           </p>
         </div>
 
         <div className="p-4 space-y-2">
-          <p className="font-medium">Как подключить</p>
+          <p className="font-medium">{t("settings.mcp.howTitle")}</p>
           <ol className="list-decimal list-inside text-neutral-500 dark:text-neutral-400 space-y-1">
-            <li>Оставь Collector запущенным.</li>
-            <li>Скопируй конфиг ниже.</li>
-            <li>Вставь его в настройки MCP своего ассистента.</li>
-            <li>Если ассистент просит — перезапусти подключение MCP.</li>
+            <li>{t("settings.mcp.howSteps.step1")}</li>
+            <li>{t("settings.mcp.howSteps.step2")}</li>
+            <li>{t("settings.mcp.howSteps.step3")}</li>
+            <li>{t("settings.mcp.howSteps.step4")}</li>
           </ol>
         </div>
 
         <div className="p-4 space-y-3">
           <div>
-            <p className="font-medium">Конфиг для ассистента</p>
+            <p className="font-medium">{t("settings.mcp.configTitle")}</p>
             <p className="text-neutral-500 dark:text-neutral-400 mt-1">
-              Вставь этот JSON в настройки MCP.
+              {t("settings.mcp.configSubtitle")}
             </p>
           </div>
           <Suspense fallback={null}>
@@ -81,10 +81,9 @@ export function McpSettingsSection() {
 
         <div className="p-4 space-y-3">
           <div>
-            <p className="font-medium">Что умеет ассистент</p>
+            <p className="font-medium">{t("settings.mcp.toolsTitle")}</p>
             <p className="text-neutral-500 dark:text-neutral-400 mt-1">
-              Список команд такой же, какой видит ассистент. Технические детали —
-              по нажатию.
+              {t("settings.mcp.toolsSubtitle")}
             </p>
           </div>
           <div className="divide-y divide-black/10 dark:divide-white/10">
@@ -96,11 +95,11 @@ export function McpSettingsSection() {
                 </p>
                 <details className="mt-2 text-neutral-500 dark:text-neutral-400">
                   <summary className="cursor-pointer text-indigo-600 dark:text-indigo-400 select-none">
-                    Параметры и детали
+                    {t("settings.mcp.paramsSummary")}
                   </summary>
                   <pre className="mt-2 rounded-lg border border-black/10 dark:border-white/10 bg-neutral-100/40 dark:bg-neutral-900/40 p-3 font-mono whitespace-pre-wrap">
                     {tool.params.length === 0
-                      ? "(нет параметров)"
+                      ? t("settings.mcp.noParams")
                       : tool.params
                           .map(
                             (param) =>

@@ -20,6 +20,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { en, ru } from "@collector/shared";
 import { spawnSupervisedHost } from "./lib/supervised-host-harness.mjs";
 
 const STAND_URL = (process.env.WEB_SMOKE_URL?.trim() || "http://127.0.0.1:1420/").replace(
@@ -109,8 +110,15 @@ function summarizeRuns(runs) {
   return summary;
 }
 
+// The live stand may run in any UI language.
+function anyLocaleLabel(pick) {
+  return new RegExp(`^(?:${[en, ru].map(pick).join("|")})$`);
+}
+
 async function ensureCollectionsPanel(page) {
-  const collectionsBtn = page.getByRole("button", { name: "Коллекции" });
+  const collectionsBtn = page.getByRole("button", {
+    name: anyLocaleLabel((catalog) => catalog.nav.collections),
+  });
   if (await collectionsBtn.count()) {
     await collectionsBtn.first().click();
   }
@@ -154,8 +162,8 @@ async function clickFolder(page, folderPath) {
 }
 
 async function setViewMode(page, mode) {
-  const label = mode === "grid" ? "Сетка" : "Таблица";
-  await page.getByRole("button", { name: label, exact: true }).click();
+  const label = anyLocaleLabel((catalog) => catalog.header[mode]);
+  await page.getByRole("button", { name: label }).click();
 }
 
 async function setScenario(page, scenario) {

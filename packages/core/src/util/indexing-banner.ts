@@ -1,3 +1,4 @@
+import { translate, type AppLocale } from "@collector/shared";
 import type { IndexSyncProgress } from "../adapters/types.js";
 
 export type IndexBannerStatus = "idle" | "rebuilding" | "running" | "done";
@@ -8,17 +9,26 @@ export interface IndexBannerInput {
 }
 
 /** Label for the indexing / rebuild status alert. */
-export function formatIndexingBannerLabel(input: IndexBannerInput): string {
+export function formatIndexingBannerLabel(
+  input: IndexBannerInput,
+  locale: AppLocale = "en",
+): string {
   if (input.status === "rebuilding") {
-    return "Пересборка индекса…";
+    return translate(locale, "service.indexingRebuilding");
   }
 
   const progress = input.progress;
   if (!progress || progress.total <= 0) {
-    return "Индексация хранилища…";
+    return translate(locale, "service.indexingVault");
   }
   if (progress.phase === "content") {
-    return `Индексация поиска… ${progress.processed}/${progress.total}`;
+    return translate(locale, "service.indexingSearchProgress", {
+      processed: progress.processed,
+      total: progress.total,
+    });
   }
-  return `Индексация… ${progress.processed}/${progress.total}`;
+  return translate(locale, "service.indexingProgress", {
+    processed: progress.processed,
+    total: progress.total,
+  });
 }

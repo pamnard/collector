@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { t } from "../../i18n";
 import type { OverlayMediaKind } from "../../utils/local-media-playback";
 import { LocalMediaPlayer } from "./LocalMediaPlayer";
 import { MediaContextMenu } from "./MediaContextMenu";
@@ -17,12 +18,12 @@ function overlayAriaLabel(kind: OverlayMediaKind, title?: string): string {
     return title;
   }
   if (kind === "video") {
-    return "Видео";
+    return t("media.playerKindVideo");
   }
   if (kind === "audio") {
-    return "Аудио";
+    return t("media.playerKindAudio");
   }
-  return "Изображение";
+  return t("media.playerKindImage");
 }
 
 function mediaMenuClassName(kind: OverlayMediaKind): string {
@@ -102,7 +103,7 @@ export function MediaPlayerOverlay({
           onClose();
         }}
         className="absolute right-4 top-4 z-20 rounded-lg p-2 text-white/80 transition-colors hover:bg-white/10 hover:text-white"
-        aria-label="Закрыть плеер"
+        aria-label={t("media.closePlayer")}
       >
         <X size={24} />
       </button>

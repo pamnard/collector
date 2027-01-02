@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
+import { useI18n } from "../../i18n";
 import type { ItemFormValues } from "../../types/item";
 import { inferPropertyKind } from "../../lib/frontmatter-property-kind";
 import { Spinner } from "../ui/spinner";
@@ -23,6 +24,7 @@ export function ItemDetailInlineEditor({
   values,
   onChange,
 }: ItemDetailInlineEditorProps) {
+  const { t } = useI18n();
   const [propertiesOpen, setPropertiesOpen] = useState(false);
 
   const update = <K extends keyof ItemFormValues>(
@@ -41,7 +43,7 @@ export function ItemDetailInlineEditor({
         required
         value={values.title}
         onChange={(event) => update("title", event.target.value)}
-        placeholder="Название"
+        placeholder={t("item.form.titlePlaceholder")}
         className="w-full bg-transparent text-3xl font-bold tracking-tight leading-normal outline-hidden border-b border-black/10 dark:border-white/10 pb-2 focus:border-indigo-500/50"
       />
 
@@ -57,7 +59,7 @@ export function ItemDetailInlineEditor({
           ) : (
             <ChevronRight className="size-4" aria-hidden />
           )}
-          Свойства
+          {t("item.propertiesSection")}
           <span className="text-neutral-500 dark:text-neutral-400 font-normal">
             ({PRODUCT_PROPERTY_ROWS.length + foreignKeys.length})
           </span>
@@ -94,7 +96,9 @@ export function ItemDetailInlineEditor({
       </div>
 
       <div className="block">
-        <span className="text-sm font-medium">Содержимое (Markdown)</span>
+        <span className="text-sm font-medium">
+          {t("item.contentMarkdownLabel")}
+        </span>
         <div className="mt-2">
           <Suspense
             fallback={
@@ -107,7 +111,7 @@ export function ItemDetailInlineEditor({
               value={values.content}
               onChange={(content) => update("content", content)}
               withFrontmatter={false}
-              ariaLabel="Содержимое (Markdown)"
+              ariaLabel={t("item.contentMarkdownLabel")}
             />
           </Suspense>
         </div>

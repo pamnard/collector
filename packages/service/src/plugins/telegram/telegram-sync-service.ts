@@ -9,6 +9,7 @@ import type {
   TelegramSyncSettings,
   TelegramSyncSettingsPatch,
 } from "@collector/api";
+import type { AppLocale } from "@collector/shared";
 import type { FileSystemAdapter } from "@collector/core";
 import { createTelegramBotApi, formatTelegramSyncError, type TelegramBotApi } from "./telegram-bot-api.js";
 import {
@@ -24,6 +25,7 @@ export interface TelegramSyncServiceDeps {
   resolveActiveVaultId: () => Promise<string>;
   listFolderTree: () => Promise<FolderTreeNode[]>;
   api?: TelegramBotApi;
+  getLocale?: () => AppLocale;
 }
 
 export function createTelegramSyncService(
@@ -73,7 +75,7 @@ export function createTelegramSyncService(
       try {
         await api.ensurePollingClearsWebhook(token);
       } catch (error) {
-        throw new Error(formatTelegramSyncError(error));
+        throw new Error(formatTelegramSyncError(error, deps.getLocale?.()));
       }
       return {
         id: me.id,

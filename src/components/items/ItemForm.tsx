@@ -1,6 +1,8 @@
 import { CONTENT_TYPES, type ContentType } from "@collector/shared";
+import { useI18n } from "../../i18n";
 import type { ItemFormValues } from "../../types/item";
 import { FolderPicker } from "../folders/FolderPicker";
+import { getContentTypeLabel } from "./item-detail-inline-editor-helpers";
 import {
   Select,
   SelectContent,
@@ -9,23 +11,13 @@ import {
   SelectValue,
 } from "../ui/select";
 
-const CONTENT_TYPE_LABELS: Record<ContentType, string> = {
-  article: "Статья",
-  video: "Видео",
-  image: "Изображение",
-  note: "Заметка",
-  bookmark: "Закладка",
-  pdf: "PDF",
-  audio: "Аудио",
-  other: "Другое",
-};
-
 interface ItemFormProps {
   values: ItemFormValues;
   onChange: (values: ItemFormValues) => void;
 }
 
 export function ItemForm({ values, onChange }: ItemFormProps) {
+  const { locale, t } = useI18n();
   const update = <K extends keyof ItemFormValues>(
     key: K,
     value: ItemFormValues[K],
@@ -36,7 +28,7 @@ export function ItemForm({ values, onChange }: ItemFormProps) {
   return (
     <div className="space-y-4">
       <label className="block">
-        <span className="text-sm font-medium">Название</span>
+        <span className="text-sm font-medium">{t("item.form.title")}</span>
         <input
           type="text"
           required
@@ -47,7 +39,7 @@ export function ItemForm({ values, onChange }: ItemFormProps) {
       </label>
 
       <div>
-        <span className="text-sm font-medium">Тип</span>
+        <span className="text-sm font-medium">{t("item.form.type")}</span>
         <Select
           value={values.content_type}
           onValueChange={(next) => {
@@ -58,7 +50,7 @@ export function ItemForm({ values, onChange }: ItemFormProps) {
           }}
           items={CONTENT_TYPES.map((type) => ({
             value: type,
-            label: CONTENT_TYPE_LABELS[type],
+            label: getContentTypeLabel(type, locale),
           }))}
         >
           <SelectTrigger className="mt-1 w-full">
@@ -67,7 +59,7 @@ export function ItemForm({ values, onChange }: ItemFormProps) {
           <SelectContent alignItemWithTrigger={false} align="start">
             {CONTENT_TYPES.map((type) => (
               <SelectItem key={type} value={type}>
-                {CONTENT_TYPE_LABELS[type]}
+                {getContentTypeLabel(type, locale)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -75,7 +67,7 @@ export function ItemForm({ values, onChange }: ItemFormProps) {
       </div>
 
       <label className="block">
-        <span className="text-sm font-medium">Описание</span>
+        <span className="text-sm font-medium">{t("item.form.description")}</span>
         <textarea
           value={values.description}
           onChange={(event) => update("description", event.target.value)}
@@ -101,7 +93,7 @@ export function ItemForm({ values, onChange }: ItemFormProps) {
       />
 
       <label className="block">
-        <span className="text-sm font-medium">Содержимое</span>
+        <span className="text-sm font-medium">{t("item.contentLabel")}</span>
         <textarea
           value={values.content}
           onChange={(event) => update("content", event.target.value)}

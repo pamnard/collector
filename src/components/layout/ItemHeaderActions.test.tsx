@@ -35,12 +35,12 @@ function actions(
 describe("ItemHeaderActions", () => {
   it("renders disabled mode buttons without a pulse rectangle", () => {
     render(<ItemHeaderActions actions={actions({ ready: false })} />);
-    expect(screen.getByRole("button", { name: "Просмотр" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "View" })).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "Редактирование формы" }),
+      screen.getByRole("button", { name: "Form editor" }),
     ).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "Исходный текст" }),
+      screen.getByRole("button", { name: "Source text" }),
     ).toBeDisabled();
     expect(document.querySelector(".animate-pulse")).toBeNull();
     expect(document.querySelector(".w-32")).toBeNull();
@@ -48,7 +48,7 @@ describe("ItemHeaderActions", () => {
 
   it("enables buttons when ready", () => {
     render(<ItemHeaderActions actions={actions({ ready: true })} />);
-    expect(screen.getByRole("button", { name: "Просмотр" })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "View" })).not.toBeDisabled();
   });
 
   it("renders nothing when actions are null (off item route)", () => {

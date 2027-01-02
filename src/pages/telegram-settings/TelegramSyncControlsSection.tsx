@@ -4,6 +4,7 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "../../components/ui/input-group";
+import { useI18n } from "../../i18n";
 
 type Props = {
   busy: boolean;
@@ -24,12 +25,13 @@ export function TelegramSyncControlsSection({
   changeIntervalMinutes,
   syncNow,
 }: Props) {
+  const { t } = useI18n();
   return (
     <>
       <div className="p-4">
-        <p className="font-medium">Интервал</p>
+        <p className="font-medium">{t("settings.telegram.intervalTitle")}</p>
         <p className="text-neutral-500 dark:text-neutral-400 mt-1">
-          Первый синк после запуска приложения, дальше каждые N минут.
+          {t("settings.telegram.intervalDescription")}
         </p>
         <InputGroup className="mt-2 max-w-[10rem]">
           <InputGroupInput
@@ -49,19 +51,19 @@ export function TelegramSyncControlsSection({
             onBlur={(e) => {
               void changeIntervalMinutes(e.target.value);
             }}
-            aria-label="Интервал синхронизации в минутах"
+            aria-label={t("settings.telegram.intervalAria")}
           />
           <InputGroupAddon align="inline-end">
-            <InputGroupText>мин</InputGroupText>
+            <InputGroupText>{t("settings.telegram.intervalUnit")}</InputGroupText>
           </InputGroupAddon>
         </InputGroup>
       </div>
 
       <div className="p-4 flex items-center justify-between gap-4">
         <div>
-          <p className="font-medium">Синхронизация</p>
+          <p className="font-medium">{t("settings.telegram.syncTitle")}</p>
           <p className="text-neutral-500 dark:text-neutral-400 mt-1">
-            Последняя: {lastSyncLabel}
+            {t("settings.telegram.lastSyncPrefix", { label: lastSyncLabel })}
           </p>
         </div>
         <button
@@ -70,7 +72,7 @@ export function TelegramSyncControlsSection({
           onClick={() => void syncNow()}
           className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm disabled:opacity-50"
         >
-          Синхронизировать
+          {t("settings.telegram.syncNow")}
         </button>
       </div>
     </>

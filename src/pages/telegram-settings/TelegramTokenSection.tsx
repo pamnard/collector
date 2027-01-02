@@ -1,4 +1,5 @@
 import { Input } from "../../components/ui/input";
+import { useI18n } from "../../i18n";
 
 type Props = {
   hasToken: boolean;
@@ -23,18 +24,23 @@ export function TelegramTokenSection({
   saveToken,
   clearToken,
 }: Props) {
+  const { t } = useI18n();
   return (
     <div className="p-4">
-      <p className="font-medium">Токен бота</p>
+      <p className="font-medium">{t("settings.telegram.botTokenTitle")}</p>
       <p className="text-neutral-500 dark:text-neutral-400 mt-1">
         {hasToken
-          ? `Токен сохранён${botUsername ? ` · @${botUsername}` : ""}. Полный токен не показывается.`
-          : "Токен ещё не сохранён."}
+          ? t("settings.telegram.tokenSaved", { botUsername })
+          : t("settings.telegram.tokenNotSaved")}
       </p>
       <Input
         type="password"
         autoComplete="off"
-        placeholder={hasToken ? "Новый токен (замена)" : "123456:ABC..."}
+        placeholder={
+          hasToken
+            ? t("settings.telegram.tokenPlaceholderReplace")
+            : t("settings.telegram.tokenPlaceholderInitial")
+        }
         value={tokenDraft}
         disabled={busy || loading}
         onChange={(e) => setTokenDraft(e.target.value)}
@@ -49,7 +55,7 @@ export function TelegramTokenSection({
           onClick={() => void saveToken()}
           className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm disabled:opacity-50"
         >
-          Сохранить токен
+          {t("settings.telegram.saveToken")}
         </button>
         <button
           type="button"
@@ -57,7 +63,7 @@ export function TelegramTokenSection({
           onClick={() => void clearToken()}
           className="px-3 py-1.5 rounded-lg border border-black/10 dark:border-white/10 text-sm disabled:opacity-50"
         >
-          Очистить токен
+          {t("settings.telegram.clearToken")}
         </button>
       </div>
     </div>

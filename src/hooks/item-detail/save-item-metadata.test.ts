@@ -57,7 +57,7 @@ describe("saveItemMetadata", () => {
     });
 
     expect(ok).toBe(false);
-    expect(sink.setError).toHaveBeenCalledWith("Название обязательно");
+    expect(sink.setError).toHaveBeenCalledWith("Title is required");
     expect(updateItem).not.toHaveBeenCalled();
     expect(reloadAfterSave).not.toHaveBeenCalled();
     expect(sink.setIsSaving).not.toHaveBeenCalled();

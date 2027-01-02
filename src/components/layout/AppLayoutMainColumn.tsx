@@ -2,6 +2,7 @@ import { Menu } from "lucide-react";
 import { Outlet } from "react-router-dom";
 import { navFilterKey, type NavFilter, type ViewMode } from "../../types/ui";
 import { Header } from "./Header";
+import { t } from "../../i18n";
 import { MainScrollArea } from "./MainScrollArea";
 import { ItemChromeItemFooter } from "./item-chrome";
 import type { AppLayoutRouteChrome } from "./app-layout-route-chrome";
@@ -58,7 +59,7 @@ export function AppLayoutMainColumn({
                     type="button"
                     onClick={onOpenSidebar}
                     className="text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-                    aria-label="Открыть меню"
+                    aria-label={t("nav.openMenu")}
                   >
                     <Menu size={24} />
                   </button>

@@ -112,7 +112,7 @@ describe("enqueueItemDerivedRefreshWithFailureReporting (#776 / #886)", () => {
     expect(seen).toEqual([
       {
         type: "itemDerivedRefresh",
-        summary: "Не удалось поставить задачу в очередь",
+        summary: "Failed to enqueue job",
         detail: "itemDerivedRefresh: queue full",
         attempts: 0,
       },

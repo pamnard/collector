@@ -1,10 +1,11 @@
 import { Cable, Settings2 } from "lucide-react";
 import type { ReactNode } from "react";
+import { useI18n } from "../../i18n";
 import {
   APP_SETTINGS_SECTIONS,
   PLUGIN_SETTINGS_SECTIONS,
-  SETTINGS_NAV_GROUP_LABELS,
-  SETTINGS_SECTION_LABELS,
+  getSettingsNavGroupLabel,
+  getSettingsSectionLabel,
   type SettingsSection,
 } from "../../types/sidebar-mode";
 import { TelegramBrandIcon } from "../TelegramBrandIcon";
@@ -29,6 +30,7 @@ function SettingsNavItem({
   selected: boolean;
   onSelect: (section: SettingsSection) => void;
 }) {
+  const { locale } = useI18n();
   return (
     <button
       type="button"
@@ -40,7 +42,7 @@ function SettingsNavItem({
       }`}
     >
       {SECTION_ICONS[id]}
-      <span>{SETTINGS_SECTION_LABELS[id]}</span>
+      <span>{getSettingsSectionLabel(id, locale)}</span>
     </button>
   );
 }
@@ -49,6 +51,7 @@ export function SidebarSettingsNav({
   section,
   onSectionChange,
 }: SidebarSettingsNavProps) {
+  const { locale } = useI18n();
   return (
     <div className="space-y-3 px-2 pb-2">
       <div className="space-y-1">
@@ -64,7 +67,7 @@ export function SidebarSettingsNav({
 
       <div className="space-y-1">
         <div className="px-3 pt-1 pb-1 text-sm font-semibold text-neutral-500 dark:text-neutral-400">
-          {SETTINGS_NAV_GROUP_LABELS.plugins}
+          {getSettingsNavGroupLabel(locale)}
         </div>
         {PLUGIN_SETTINGS_SECTIONS.map((id) => (
           <SettingsNavItem

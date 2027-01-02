@@ -8,6 +8,7 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
+import { useI18n } from "../../i18n";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -41,7 +42,10 @@ export function FolderContextMenu({
   children,
   onAction,
 }: FolderContextMenuProps) {
-  const sections = groupFolderActions(listEnabledFolderActions(folderPath));
+  const { locale } = useI18n();
+  const sections = groupFolderActions(
+    listEnabledFolderActions(folderPath, locale),
+  );
 
   return (
     <ContextMenu>

@@ -384,7 +384,7 @@ describe("createItemExtractAutoHandler", () => {
     expect(notified.type).toBe("itemExtractAuto");
     expect(notified.attempts).toBe(1);
     expect(notified.summary).toBe(
-      "Не удалось импортировать по ссылке в заметке",
+      "Failed to import from link in note",
     );
     expect(notified.detail).toContain(FAIL_SHORTCODE);
     expect(notified.detail).toContain(h.itemId);

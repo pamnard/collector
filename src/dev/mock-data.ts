@@ -43,14 +43,14 @@ interface ItemSeed {
 const ITEM_SEEDS: ItemSeed[] = [
   {
     title: "Collector masonry layout notes",
-    description: "Черновик по сетке карточек и breakpoints для dashboard.",
+    description: "Draft on card grid and breakpoints for the dashboard.",
     content_type: "note",
     tagIndexes: [1],
     folder_path: "projects/collector",
   },
   {
     title: "Offline-first vault architecture",
-    description: "Индекс в SQLite, файлы на диске, rebuild при unhealthy schema.",
+    description: "SQLite index, files on disk, rebuild on unhealthy schema.",
     content_type: "article",
     tagIndexes: [1, 3],
     folder_path: "projects/collector",
@@ -66,7 +66,7 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Gangnam Style",
-    description: "Ещё один ролик с другим aspect ratio превью.",
+    description: "Another video with a different thumbnail aspect ratio.",
     content_type: "video",
     url: YOUTUBE_URLS[1],
     tagIndexes: [2],
@@ -75,7 +75,7 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Me at the zoo",
-    description: "Короткий заголовок, длинное описание для проверки line-clamp на карточке grid view.",
+    description: "Short title, long description to check line-clamp on the grid view card.",
     content_type: "video",
     url: YOUTUBE_URLS[2],
     tagIndexes: [2, 0],
@@ -84,7 +84,7 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Tall cover image sample",
-    description: "Вертикальное превью для masonry.",
+    description: "Portrait preview for masonry.",
     content_type: "image",
     tagIndexes: [3],
     folder_path: "projects/research",
@@ -92,7 +92,7 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Wide cover image sample",
-    description: "Широкое превью.",
+    description: "Wide preview.",
     content_type: "image",
     tagIndexes: [3],
     folder_path: "projects/research",
@@ -100,21 +100,21 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Podcast episode: local-first apps",
-    description: "Аудио без обложки — только иконка типа.",
+    description: "Audio without cover — type icon only.",
     content_type: "audio",
     tagIndexes: [0, 1],
     folder_path: "reading",
   },
   {
     title: "PDF: SQLite FTS5 cheatsheet",
-    description: "Документ без thumbnail.",
+    description: "Document without thumbnail.",
     content_type: "pdf",
     tagIndexes: [1],
     folder_path: "projects/research",
   },
   {
     title: "Hacker News front page",
-    description: "Обычный bookmark без картинки.",
+    description: "Plain bookmark without image.",
     content_type: "bookmark",
     url: "https://news.ycombinator.com/",
     tagIndexes: [0],
@@ -122,7 +122,7 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Research link without cover",
-    description: "Обычная статья в projects/research.",
+    description: "Regular article in projects/research.",
     content_type: "article",
     url: "https://example.com/research",
     tagIndexes: [4],
@@ -130,14 +130,14 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Old mock note in inbox",
-    description: "Ещё один seed для sidebar count.",
+    description: "Another seed for sidebar count.",
     content_type: "note",
     tagIndexes: [4],
     folder_path: "Inbox",
   },
   {
     title: "Design system color tokens",
-    description: "Карточка с несколькими тегами и обложкой.",
+    description: "Card with multiple tags and a cover.",
     content_type: "article",
     tagIndexes: [3, 1, 0],
     folder_path: "projects/collector",
@@ -145,7 +145,7 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Meow",
-    description: "Короткое видео.",
+    description: "Short video.",
     content_type: "video",
     url: YOUTUBE_URLS[3],
     tagIndexes: [2],
@@ -154,14 +154,14 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "React 19 release notes",
-    description: "Статья с превью средней высоты.",
+    description: "Article with medium-height preview.",
     content_type: "article",
     tagIndexes: [1],
     folder_path: "reading",
   },
   {
     title: "Grid card hover states",
-    description: "Проверка border/shadow на hover.",
+    description: "Check border/shadow on hover.",
     content_type: "note",
     tagIndexes: [3],
     folder_path: "projects/collector",
@@ -169,7 +169,7 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Bookmark without cover",
-    description: "Закладка без картинки.",
+    description: "Bookmark without image.",
     content_type: "bookmark",
     url: "https://developer.mozilla.org/",
     tagIndexes: [0],
@@ -177,14 +177,14 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Typography scale draft",
-    description: "Заметка в папке projects.",
+    description: "Note in projects folder.",
     content_type: "note",
     tagIndexes: [3],
     folder_path: "projects",
   },
   {
     title: "Screenshot reference",
-    description: "Квадратное изображение.",
+    description: "Square image.",
     content_type: "image",
     tagIndexes: [3],
     folder_path: "Inbox",
@@ -192,7 +192,7 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Long title that should wrap nicely on the card without breaking the masonry column layout in the dashboard",
-    description: "Длинный title stress test.",
+    description: "Long title stress test.",
     content_type: "article",
     tagIndexes: [0, 1],
     folder_path: "projects/collector",
@@ -206,14 +206,14 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Tagged reading list",
-    description: "Несколько тегов, без url.",
+    description: "Multiple tags, no url.",
     content_type: "bookmark",
     tagIndexes: [0, 4],
     folder_path: "reading",
   },
   {
     title: "Research paper scan",
-    description: "PDF в research.",
+    description: "PDF in research.",
     content_type: "pdf",
     tagIndexes: [0],
     folder_path: "projects/research",
@@ -235,7 +235,7 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Collector issue #57",
-    description: "Dev mock mode для browser UI.",
+    description: "Dev mock mode for browser UI.",
     content_type: "note",
     tagIndexes: [1],
     folder_path: "projects/collector",
@@ -256,7 +256,7 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Extra item for pagination batch boundary",
-    description: "29-й элемент — всё ещё в первом batch (60).",
+    description: "Item 29 — still in the first batch (60).",
     content_type: "bookmark",
     url: "https://github.com/pamnard/collector/issues/57",
     tagIndexes: [1],
@@ -264,7 +264,7 @@ const ITEM_SEEDS: ItemSeed[] = [
   },
   {
     title: "Thirtieth mock card",
-    description: "Последний seed item.",
+    description: "Last seed item.",
     content_type: "image",
     tagIndexes: [3, 2],
     folder_path: "reading",

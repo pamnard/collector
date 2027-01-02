@@ -23,13 +23,13 @@ describe("item-action-catalog", () => {
     assert.equal(
       listEnabledItemActions({ importAvailable: true })
         .map((action) => action.label)
-        .includes("Импорт"),
+        .includes("Import"),
       true,
     );
     assert.equal(
       listEnabledItemActions()
         .map((action) => action.label)
-        .includes("Экспортировать в PDF"),
+        .includes("Export to PDF"),
       true,
     );
   });

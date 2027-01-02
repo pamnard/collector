@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { ItemFile } from "@collector/shared";
 import type { ItemHeroMedia } from "@collector/api";
 import { useDetailHeroExpanded } from "../../hooks/useDetailHeroExpanded";
+import { useI18n } from "../../i18n";
 import { imageDisplaySlotById } from "../../lib/image-slot-fit";
 import { resolveLocalVaultMediaPath } from "../../lib/desktop-media-actions";
 import { getUiSession } from "../../services/collector-client";
@@ -27,6 +28,7 @@ export function ItemDetailHero({
   item,
   onPlayLocalVideo,
 }: ItemDetailHeroProps) {
+  const { t } = useI18n();
   const [hero, setHero] = useState<ItemHeroMedia | null>(null);
   const [displayAttrs, setDisplayAttrs] = useState<DerivedImageAttrs | null>(
     null,
@@ -117,7 +119,7 @@ export function ItemDetailHero({
           type="button"
           variant="secondary"
           size="icon-sm"
-          aria-label={expanded ? "Свернуть" : "Развернуть"}
+          aria-label={expanded ? t("item.hero.collapse") : t("item.hero.expand")}
           onClick={() => setExpanded(!expanded)}
           className="absolute top-2 right-2 z-10 bg-black/55 text-white opacity-100 shadow-sm hover:bg-black/70 hover:text-white [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
         >
@@ -126,7 +128,7 @@ export function ItemDetailHero({
         {canPlayLocalVideo && (
           <button
             type="button"
-            aria-label="Смотреть видео"
+            aria-label={t("item.hero.watchVideo")}
             onClick={onPlayLocalVideo}
             className="absolute left-1/2 top-1/2 flex size-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/65 text-white shadow-lg backdrop-blur-xs transition-transform hover:scale-105 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-400"
           >

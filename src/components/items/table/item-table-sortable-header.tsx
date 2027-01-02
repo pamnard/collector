@@ -3,10 +3,12 @@ import type { ColumnDef } from "@tanstack/react-table";
 import type { DashboardItemSort } from "@collector/api";
 import type { ItemFile } from "@collector/shared";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { useI18n } from "../../../i18n";
 import { Button } from "../../ui/button";
 import { cn } from "../../../lib/utils";
 import {
   ITEM_TABLE_COLUMN_SPECS,
+  getItemTableColumnLabel,
   isColumnSortable,
   nextDashboardSort,
 } from "./item-table-column-specs";
@@ -62,14 +64,20 @@ export function headerForSpec(
   sort: ItemTableSortColumnDeps,
 ): ColumnDef<ItemFile>["header"] {
   if (isColumnSortable(spec) && spec.sortKey) {
-    return () => (
-      <SortableHeader
-        label={spec.label}
-        sortKey={spec.sortKey!}
-        sort={sort.sort}
-        onSortChange={sort.onSortChange}
-      />
-    );
+    return function SortableColumnHeader() {
+      const { locale } = useI18n();
+      return (
+        <SortableHeader
+          label={getItemTableColumnLabel(spec.id, locale)}
+          sortKey={spec.sortKey!}
+          sort={sort.sort}
+          onSortChange={sort.onSortChange}
+        />
+      );
+    };
   }
-  return spec.label;
+  return function StaticColumnHeader() {
+    const { locale } = useI18n();
+    return getItemTableColumnLabel(spec.id, locale);
+  };
 }

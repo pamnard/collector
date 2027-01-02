@@ -3,6 +3,7 @@ import { CreateFolderDialog } from "../folders/CreateFolderDialog";
 import { FolderLeafNameDialog } from "../folders/FolderLeafNameDialog";
 import { MoveFolderDialog } from "../folders/MoveFolderDialog";
 import { ConfirmDialog } from "../ui/confirm-dialog";
+import { useI18n } from "../../i18n";
 import type { NavFilter } from "../../types/ui";
 import {
   defaultCreateFolderParentPath,
@@ -48,12 +49,13 @@ export function SidebarFolderDialogs({
   onConfirmMove,
   onConfirmDelete,
 }: SidebarFolderDialogsProps) {
+  const { locale } = useI18n();
   const defaultCreateParentPath = defaultCreateFolderParentPath(activeFilter);
   const leafCopy =
-    leafDialog !== null ? folderLeafNameDialogCopy(leafDialog) : null;
+    leafDialog !== null ? folderLeafNameDialogCopy(leafDialog, locale) : null;
   const deleteCopy =
     deleteSourcePath !== null
-      ? folderDeleteDialogCopy(deleteSourcePath)
+      ? folderDeleteDialogCopy(deleteSourcePath, locale)
       : null;
 
   return (

@@ -1,5 +1,6 @@
 import type { TagWithCount } from "@collector/core";
 import { Badge } from "@/components/ui/badge";
+import { useI18n } from "../../i18n";
 import type { NavFilter } from "../../types/ui";
 import { navFilterKey } from "../../types/ui";
 
@@ -16,11 +17,14 @@ export function SidebarTags({
   isSettings,
   onSelect,
 }: SidebarTagsProps) {
+  const { t } = useI18n();
   const activeKey = navFilterKey(activeFilter);
 
   if (tags.length === 0) {
     return (
-      <p className="px-4 py-2 text-sm text-neutral-500">Тегов пока нет</p>
+      <p className="px-4 py-2 text-sm text-neutral-500">
+        {t("sidebar.tags.empty")}
+      </p>
     );
   }
 

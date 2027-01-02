@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExtractCandidate } from "@collector/api";
 import type { AlertsApi } from "../components/alerts/alert-store";
+import { useI18n } from "../i18n";
 import {
   ITEM_IMPORT_ERROR_ID,
-  ITEM_IMPORT_NOTHING_MESSAGE,
   peekItemImportCandidates,
   resolveItemImportAction,
   runItemImport,
@@ -20,6 +20,7 @@ export function useItemImportFlow({
   alerts,
   onDone,
 }: UseItemImportFlowInput) {
+  const { t } = useI18n();
   const [importOpen, setImportOpen] = useState(false);
   const [importCandidates, setImportCandidates] = useState<ExtractCandidate[]>(
     [],
@@ -89,7 +90,7 @@ export function useItemImportFlow({
     if (action.kind === "none") {
       alerts.upsert(ITEM_IMPORT_ERROR_ID, {
         tone: "danger",
-        message: ITEM_IMPORT_NOTHING_MESSAGE,
+        message: t("item.actions.nothingToImport"),
       });
       return;
     }

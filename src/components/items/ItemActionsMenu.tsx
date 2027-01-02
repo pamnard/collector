@@ -8,6 +8,7 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
+import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import {
   groupItemActions,
@@ -38,7 +39,7 @@ export type ItemActionsMenuTriggerVariant = "header" | "row";
 export interface ItemActionsMenuProps {
   disabled?: boolean;
   triggerVariant?: ItemActionsMenuTriggerVariant;
-  /** Show Импорт only when host discover found candidates for this item. */
+  /** Show Import only when host discover found candidates for this item. */
   importAvailable?: boolean;
   /** Fired when the overflow menu opens/closes — peek candidates on open. */
   onOpenChange?: (open: boolean) => void;
@@ -52,8 +53,9 @@ export function ItemActionsMenu({
   onOpenChange,
   onAction,
 }: ItemActionsMenuProps) {
+  const { locale, t } = useI18n();
   const sections = groupItemActions(
-    listEnabledItemActions({ importAvailable }),
+    listEnabledItemActions({ importAvailable }, locale),
   );
 
   const triggerButton =
@@ -62,8 +64,8 @@ export function ItemActionsMenu({
         type="button"
         variant="secondary"
         size="icon"
-        aria-label="Действия"
-        title="Действия"
+        aria-label={t("header.actions")}
+        title={t("header.actions")}
         disabled={disabled}
         className={cn("border-transparent", headerChromeBtn)}
       />
@@ -72,7 +74,7 @@ export function ItemActionsMenu({
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label="Действия"
+        aria-label={t("header.actions")}
         disabled={disabled}
         className="text-neutral-500 dark:text-neutral-400"
       />

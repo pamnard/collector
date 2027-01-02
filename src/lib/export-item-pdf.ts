@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { buildHostExportItemPdfUrl } from "@collector/shared";
 import type { AlertsApi } from "../components/alerts/alert-store";
+import { t } from "../i18n";
 import { getCollectorService } from "../services/collector-client";
 import { getHostMediaCredentials } from "../utils/asset-src";
 
@@ -79,7 +80,7 @@ async function waitAndDownload(
         alerts.upsert(ITEM_EXPORT_PDF_SUCCESS_ID, {
           tone: "info",
           dismissible: true,
-          message: "PDF готов",
+          message: t("item.actions.pdfReady"),
         });
         return;
       }
@@ -90,7 +91,7 @@ async function waitAndDownload(
     alerts.upsert(ITEM_EXPORT_PDF_ENQUEUE_ERROR_ID, {
       tone: "danger",
       dismissible: true,
-      message: "Экспорт в PDF не завершился вовремя",
+      message: t("item.actions.pdfTimeout"),
       detail: `jobId=${jobId}`,
     });
   } catch (error: unknown) {
@@ -99,7 +100,7 @@ async function waitAndDownload(
     alerts.upsert(ITEM_EXPORT_PDF_ENQUEUE_ERROR_ID, {
       tone: "danger",
       dismissible: true,
-      message: "Не удалось скачать PDF",
+      message: t("item.actions.pdfDownloadFailed"),
       detail,
     });
   } finally {
@@ -124,7 +125,7 @@ export async function enqueueItemPdfExport(
     alerts.upsert(ITEM_EXPORT_PDF_ENQUEUE_ERROR_ID, {
       tone: "danger",
       dismissible: true,
-      message: "Не удалось начать экспорт в PDF",
+      message: t("item.actions.pdfEnqueueFailed"),
       detail,
     });
   }

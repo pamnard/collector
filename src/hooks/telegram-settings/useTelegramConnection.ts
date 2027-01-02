@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { t } from "../../i18n";
 import type { getCollectorService } from "../../services/collector-client";
 
 type CollectorService = ReturnType<typeof getCollectorService>;
@@ -53,7 +54,7 @@ export function useTelegramConnection(args: {
   };
 
   const clearToken = async () => {
-    if (!window.confirm("Удалить токен бота из связки ключей?")) {
+    if (!window.confirm(t("settings.telegram.confirmClearToken"))) {
       return;
     }
     await runAction(async () => {

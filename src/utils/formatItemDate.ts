@@ -1,12 +1,9 @@
-export function formatItemDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return "—";
-  }
+import { formatLocaleDate, type AppLocale } from "@collector/shared";
+import { getActiveLocale } from "../i18n";
 
-  return date.toLocaleDateString("ru-RU", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
+export function formatItemDate(
+  iso: string,
+  locale: AppLocale = getActiveLocale(),
+): string {
+  return formatLocaleDate(iso, locale);
 }

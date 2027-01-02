@@ -1,10 +1,9 @@
 import { Check, Copy, Folder } from "lucide-react";
+import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import type { ItemChromeBreadcrumbState } from "./item-chrome/types";
 import { folderPathSegments } from "./folder-path-segments";
 import { headerPathChrome } from "./header-chrome";
-
-const UNTITLED_FALLBACK = "Без названия";
 
 interface ItemHeaderBreadcrumbsProps {
   state: ItemChromeBreadcrumbState | null;
@@ -20,12 +19,13 @@ function BreadcrumbCopyButton({
   disabled: boolean;
   onCopy: () => void;
 }) {
+  const { t } = useI18n();
   const label =
     feedback === "copied"
-      ? "Id скопирован"
+      ? t("item.copyIdSuccess")
       : feedback === "failed"
-        ? "Не удалось скопировать id"
-        : "Скопировать id заметки";
+        ? t("item.copyIdFailed")
+        : t("item.copyIdAria");
 
   return (
     <button
@@ -55,17 +55,18 @@ export function ItemHeaderBreadcrumbs({
   state,
   onFolderSelect,
 }: ItemHeaderBreadcrumbsProps) {
+  const { t } = useI18n();
   if (!state) {
     return null;
   }
 
   const folders = folderPathSegments(state.folderPath);
   const title =
-    state.title === null ? null : state.title.trim() || UNTITLED_FALLBACK;
+    state.title === null ? null : state.title.trim() || t("item.untitledFallback");
 
   return (
     <nav
-      aria-label="Путь"
+      aria-label={t("header.breadcrumbsAria")}
       className={cn(
         headerPathChrome,
         // pr-1 + size-8: glyph inset ~12px, matches left pl-3

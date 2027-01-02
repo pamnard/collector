@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../../i18n";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -25,6 +26,7 @@ export function ItemRenameDialog({
   onOpenChange,
   onConfirm,
 }: ItemRenameDialogProps) {
+  const { t } = useI18n();
   const [value, setValue] = useState(currentTitle);
   const submittingRef = useRef(false);
 
@@ -62,9 +64,11 @@ export function ItemRenameDialog({
     >
       <DialogContent showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>Переименовать</DialogTitle>
+          <DialogTitle>{t("item.renameTitle")}</DialogTitle>
           <DialogDescription>
-            Новое название для «{currentTitle.trim() || "Элемент"}».
+            {t("item.renameDescription", {
+              title: currentTitle.trim() || t("item.fallbackTitle"),
+            })}
           </DialogDescription>
         </DialogHeader>
         <Input
@@ -86,14 +90,14 @@ export function ItemRenameDialog({
             disabled={busy}
             onClick={() => onOpenChange(false)}
           >
-            Отмена
+            {t("common.cancel")}
           </Button>
           <Button
             type="button"
             disabled={busy || !value.trim()}
             onClick={confirm}
           >
-            Сохранить
+            {t("common.save")}
           </Button>
         </DialogFooter>
       </DialogContent>

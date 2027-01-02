@@ -1,7 +1,8 @@
 import { Settings2 } from "lucide-react";
+import { useI18n } from "../../i18n";
 import {
-  SETTINGS_NAV_GROUP_LABELS,
-  SETTINGS_SECTION_LABELS,
+  getSettingsNavGroupLabel,
+  getSettingsSectionLabel,
   isPluginSettingsSection,
   type SettingsSection,
 } from "../../types/sidebar-mode";
@@ -15,12 +16,14 @@ interface SettingsHeaderBreadcrumbsProps {
 export function SettingsHeaderBreadcrumbs({
   section,
 }: SettingsHeaderBreadcrumbsProps) {
-  const sectionLabel = SETTINGS_SECTION_LABELS[section];
+  const { locale, t } = useI18n();
+  const sectionLabel = getSettingsSectionLabel(section, locale);
   const pluginGroup = isPluginSettingsSection(section);
+  const pluginsGroupLabel = getSettingsNavGroupLabel(locale);
 
   return (
     <nav
-      aria-label="Путь"
+      aria-label={t("header.breadcrumbsAria")}
       className={cn(
         headerPathChrome,
         "flex h-8 min-w-0 flex-1 items-center overflow-hidden",
@@ -35,9 +38,9 @@ export function SettingsHeaderBreadcrumbs({
           />
           <span
             className="text-neutral-500 dark:text-neutral-400"
-            title="Настройки"
+            title={t("nav.settings")}
           >
-            Настройки
+            {t("nav.settings")}
           </span>
         </li>
         {pluginGroup ? (
@@ -50,9 +53,9 @@ export function SettingsHeaderBreadcrumbs({
             </span>
             <span
               className="text-neutral-500 dark:text-neutral-400"
-              title={SETTINGS_NAV_GROUP_LABELS.plugins}
+              title={pluginsGroupLabel}
             >
-              {SETTINGS_NAV_GROUP_LABELS.plugins}
+              {pluginsGroupLabel}
             </span>
           </li>
         ) : null}

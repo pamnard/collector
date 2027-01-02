@@ -1,5 +1,6 @@
 import type { SyncPluginsPort, TelegramSyncPort } from "@collector/api";
 import type { FileSystemAdapter } from "@collector/core";
+import type { AppLocale } from "@collector/shared";
 import {
   DEFAULT_TELEGRAM_SYNC_INTERVAL_MS,
   TELEGRAM_PLUGIN_ID,
@@ -40,6 +41,7 @@ export interface SyncPluginRuntimeDeps {
   requireJobs: () => JobQueue;
   jobPermanentFailure: ReturnType<typeof createJobPermanentFailureStore>;
   wakePolicies?: Record<string, SyncPluginWakePolicy>;
+  getLocale?: () => AppLocale;
 }
 
 export interface SyncPluginRuntime {
@@ -57,6 +59,7 @@ export function createSyncPluginRuntime(
     dataDir: deps.dataDir,
     resolveActiveVaultId: deps.resolveActiveVaultId,
     listFolderTree: () => deps.tagsFolders.listFolderTree(),
+    getLocale: deps.getLocale,
   });
 
   const registry = createSyncPluginRegistry({
@@ -100,6 +103,7 @@ export function createSyncPluginRuntime(
     dataDir: deps.dataDir,
     resolveActiveVaultId: deps.resolveActiveVaultId,
     listFolderTree: () => deps.tagsFolders.listFolderTree(),
+    getLocale: deps.getLocale,
   });
 
   const syncPluginWakeInner = createSyncPluginWakeController({

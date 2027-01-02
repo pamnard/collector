@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import type { AlertsApi } from "../alerts/alert-store";
 import { runWithBusyAlert } from "../alerts/run-with-busy-alert";
 import {
@@ -29,7 +30,7 @@ export async function copyFolderPathToClipboard(
     await navigator.clipboard.writeText(path);
     alerts.upsert(FOLDER_COPY_PATH_ALERT_ID, {
       tone: "info",
-      message: "Путь скопирован",
+      message: t("folder.actions.copyPathSuccess"),
       onDismiss: () => alerts.dismiss(FOLDER_COPY_PATH_ALERT_ID),
     });
     window.setTimeout(() => alerts.dismiss(FOLDER_COPY_PATH_ALERT_ID), 2000);
@@ -40,7 +41,7 @@ export async function copyFolderPathToClipboard(
     });
     alerts.upsert(FOLDER_COPY_PATH_ALERT_ID, {
       tone: "danger",
-      message: "Не удалось скопировать путь",
+      message: t("folder.actions.copyPathFail"),
       onDismiss: () => alerts.dismiss(FOLDER_COPY_PATH_ALERT_ID),
     });
   }
@@ -56,7 +57,7 @@ export async function confirmMoveFolder(options: {
   const newPath = await runWithBusyAlert(options.alerts, {
     busyId: FOLDER_MOVE_BUSY_ID,
     errorId: FOLDER_MOVE_ERROR_ID,
-    label: "Перемещаю папку и всё содержимое…",
+    label: t("folder.actions.movingBusy"),
     run: () => moveFolderTo(options.folderPath, options.newParentPath),
   });
   if (newPath === undefined) {
@@ -82,7 +83,7 @@ export async function confirmRenameFolder(options: {
   const newPath = await runWithBusyAlert(options.alerts, {
     busyId: FOLDER_RENAME_BUSY_ID,
     errorId: FOLDER_RENAME_ERROR_ID,
-    label: "Переименовываю папку и всё содержимое…",
+    label: t("folder.actions.renamingBusy"),
     run: () => renameFolderLeaf(options.folderPath, options.newLeafName),
   });
   if (newPath === undefined) {
@@ -108,7 +109,7 @@ export async function confirmCreateChildFolder(options: {
   const newPath = await runWithBusyAlert(options.alerts, {
     busyId: FOLDER_CREATE_BUSY_ID,
     errorId: FOLDER_CREATE_ERROR_ID,
-    label: "Создаю папку…",
+    label: t("folder.actions.creatingBusy"),
     run: () => createChildFolder(options.parentPath, options.leafName),
   });
   if (newPath === undefined) {
@@ -127,7 +128,7 @@ export async function confirmDeleteFolder(options: {
   await runWithBusyAlert(options.alerts, {
     busyId: FOLDER_DELETE_BUSY_ID,
     errorId: FOLDER_DELETE_ERROR_ID,
-    label: "Удаляю папку и всё содержимое…",
+    label: t("folder.actions.deletingBusy"),
     rethrow: true,
     run: () => deleteFolderAt(options.folderPath),
   });

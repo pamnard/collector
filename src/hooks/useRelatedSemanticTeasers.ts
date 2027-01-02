@@ -17,6 +17,7 @@ import {
   getCollectorService,
   getUiSession,
 } from "../services/collector-client";
+import { t } from "../i18n";
 import { errorMessage } from "../services/runtime-error";
 
 const RELATED_SEMANTIC_ERROR_ID = "item-related-semantic-error";
@@ -112,7 +113,7 @@ export function useRelatedSemanticTeasers(
         });
         alerts.upsert(RELATED_SEMANTIC_ERROR_ID, {
           tone: "danger",
-          message: `Не удалось загрузить релевантные: ${message}`,
+          message: t("item.relatedLoadError", { message }),
         });
         setTeasers(null);
         setReady(true);

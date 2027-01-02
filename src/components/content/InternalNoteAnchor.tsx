@@ -10,6 +10,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
+import { useI18n } from "../../i18n";
 import { copyTextToClipboard } from "../../lib/desktop-media-actions";
 
 type InternalNoteAnchorProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
@@ -32,6 +33,7 @@ export function InternalNoteAnchor({
 }: InternalNoteAnchorProps) {
   const navigate = useNavigate();
   const alerts = useAlerts();
+  const { t } = useI18n();
   const targetPath =
     navigateTo ?? decodeItemPathHref(href ?? `/item/${itemId}`);
 
@@ -75,20 +77,20 @@ export function InternalNoteAnchor({
       <ContextMenuContent>
         <ContextMenuItem onClick={go}>
           <FileText size={16} />
-          Открыть заметку
+          {t("content.openNote")}
         </ContextMenuItem>
         <ContextMenuItem
           onClick={() => {
             void copyTextToClipboard(
               alerts,
               `[[${itemId}]]`,
-              "Ссылка скопирована",
-              "Не удалось скопировать ссылку",
+              t("content.linkCopied"),
+              t("content.linkCopyFailed"),
             );
           }}
         >
           <Copy size={16} />
-          Копировать внутреннюю ссылку
+          {t("content.copyInternalLink")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

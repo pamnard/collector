@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { AppSettings } from "@collector/shared";
+import type { AppLocale, AppSettings } from "@collector/shared";
 import { DEFAULT_APP_SETTINGS } from "@collector/shared";
 import { mergeAppSettings } from "@collector/core";
 import {
@@ -16,6 +16,7 @@ import {
 } from "../services/collector-client";
 import { StartupErrorScreen } from "../components/startup/StartupErrorScreen";
 import { StartupLoadingScreen } from "../components/startup/StartupLoadingScreen";
+import { I18nProvider, readCachedLocale, writeCachedLocale } from "../i18n";
 import type { NavFilter, ViewMode } from "../types/ui";
 import { navFilterToSetting } from "../types/ui";
 import type { Theme } from "../hooks/useTheme";
@@ -29,6 +30,7 @@ interface AppSettingsContextValue {
   ready: boolean;
   settings: AppSettings;
   setTheme: (theme: Theme) => Promise<void>;
+  setLocale: (locale: AppLocale) => Promise<void>;
   setViewMode: (mode: ViewMode) => Promise<void>;
   setTableColumnVisibility: (
     table_column_visibility: Record<string, boolean>,
@@ -45,7 +47,11 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const [startupState, setStartupState] = useState<StartupState>({
     status: "loading",
   });
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [earlyLocale] = useState<AppLocale>(() => readCachedLocale());
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_APP_SETTINGS,
+    locale: earlyLocale,
+  }));
 
   useEffect(() => {
     let cancelled = false;
@@ -111,6 +117,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       ready: true,
       settings,
       setTheme: (theme) => patch({ theme }),
+      setLocale: (locale) => patch({ locale }),
       setViewMode: (view_mode) => patch({ view_mode }),
       setTableColumnVisibility: (table_column_visibility) =>
         patch({ table_column_visibility }),
@@ -123,19 +130,29 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     [patch, settings],
   );
 
+  const activeLocale =
+    startupState.status === "ready" ? settings.locale : earlyLocale;
+
+  useEffect(() => {
+    if (startupState.status === "ready") {
+      writeCachedLocale(settings.locale);
+    }
+  }, [settings.locale, startupState.status]);
+
+  let content: ReactNode;
   if (startupState.status === "loading") {
-    return <StartupLoadingScreen />;
+    content = <StartupLoadingScreen />;
+  } else if (startupState.status === "error") {
+    content = <StartupErrorScreen message={startupState.message} />;
+  } else {
+    content = (
+      <AppSettingsContext.Provider value={value}>
+        {children}
+      </AppSettingsContext.Provider>
+    );
   }
 
-  if (startupState.status === "error") {
-    return <StartupErrorScreen message={startupState.message} />;
-  }
-
-  return (
-    <AppSettingsContext.Provider value={value}>
-      {children}
-    </AppSettingsContext.Provider>
-  );
+  return <I18nProvider locale={activeLocale}>{content}</I18nProvider>;
 }
 
 export function useAppSettings(): AppSettingsContextValue {

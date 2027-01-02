@@ -1,19 +1,21 @@
 import { RefreshCw } from "lucide-react";
 import { useAppUpdater } from "../hooks/useAppUpdater";
 import { useCheckUpdatesOnStart } from "../hooks/useUpdaterSettings";
+import { useI18n } from "../i18n";
 
 export function SettingsUpdatesSection() {
   const { enabled: checkUpdatesOnStart, setEnabled: setCheckUpdatesOnStart } =
     useCheckUpdatesOnStart();
   const { progress, checkForUpdates, installUpdate } = useAppUpdater();
+  const { t } = useI18n();
 
   return (
     <div className="p-4 space-y-3">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <p className="font-medium">Обновления</p>
+          <p className="font-medium">{t("settings.updates.title")}</p>
           <p className="text-neutral-500 dark:text-neutral-400 mt-1">
-            Канал: GitHub Releases (`latest.json`)
+            {t("settings.updates.channel")}
           </p>
         </div>
         <button
@@ -26,22 +28,24 @@ export function SettingsUpdatesSection() {
           }
           className="px-3 py-1.5 rounded-lg border border-black/10 dark:border-white/10 hover:bg-neutral-100/65 dark:hover:bg-neutral-700/65 transition-colors text-sm disabled:opacity-50"
         >
-          {progress.stage === "checking" ? "Проверка…" : "Проверить"}
+          {progress.stage === "checking"
+            ? t("settings.updates.checkingButton")
+            : t("settings.updates.checkButton")}
         </button>
       </div>
 
       <div className="flex items-center justify-between gap-4">
         <div>
-          <p className="font-medium">Проверять при запуске</p>
+          <p className="font-medium">{t("settings.updates.checkOnStartTitle")}</p>
           <p className="text-neutral-500 dark:text-neutral-400 mt-0.5">
-            {checkUpdatesOnStart ? "Включено" : "Выключено"}
+            {checkUpdatesOnStart ? t("common.enabled") : t("common.disabled")}
           </p>
         </div>
         <button
           type="button"
           onClick={() => setCheckUpdatesOnStart(!checkUpdatesOnStart)}
           aria-pressed={checkUpdatesOnStart}
-          aria-label="Проверять обновления при запуске"
+          aria-label={t("settings.updates.checkOnStartAria")}
           className={`inline-flex items-center justify-center rounded-lg border p-2 transition-colors ${
             checkUpdatesOnStart
               ? "border-indigo-500/40 bg-indigo-500/10 text-indigo-400"
@@ -54,7 +58,11 @@ export function SettingsUpdatesSection() {
 
       {progress.stage === "available" && (
         <div className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 p-3 space-y-2">
-          <p>Доступна версия {progress.version}</p>
+          <p>
+            {t("settings.updates.availableVersion", {
+              version: progress.version,
+            })}
+          </p>
           {progress.notes && (
             <p className="text-neutral-500 dark:text-neutral-400 whitespace-pre-wrap">
               {progress.notes}
@@ -65,20 +73,20 @@ export function SettingsUpdatesSection() {
             onClick={installUpdate}
             className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors text-sm"
           >
-            Установить и перезапустить
+            {t("settings.updates.installAndRestart")}
           </button>
         </div>
       )}
 
       {progress.stage === "uptodate" && (
         <p className="text-neutral-500 dark:text-neutral-400">
-          Установлена последняя версия.
+          {t("settings.updates.upToDate")}
         </p>
       )}
 
       {progress.stage === "downloading" && (
         <p className="text-neutral-500 dark:text-neutral-400">
-          Загрузка…
+          {t("settings.updates.downloading")}
           {progress.total
             ? ` ${Math.round((progress.downloaded / progress.total) * 100)}%`
             : ""}
@@ -87,7 +95,7 @@ export function SettingsUpdatesSection() {
 
       {progress.stage === "installing" && (
         <p className="text-neutral-500 dark:text-neutral-400">
-          Установка…
+          {t("settings.updates.installing")}
         </p>
       )}
 

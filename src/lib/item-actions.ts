@@ -2,6 +2,7 @@ import type { ExtractCandidate } from "@collector/api";
 import type { ItemFile } from "@collector/shared";
 import type { AlertsApi } from "../components/alerts/alert-store";
 import { runWithBusyAlert } from "../components/alerts/run-with-busy-alert";
+import { t } from "../i18n";
 import { getCollectorService } from "../services/collector-client";
 
 export const ITEM_RENAME_BUSY_ID = "item-rename-busy";
@@ -13,8 +14,6 @@ export const ITEM_LINT_ERROR_ID = "item-lint-error";
 export const ITEM_IMPORT_BUSY_ID = "item-import-busy";
 export const ITEM_IMPORT_ERROR_ID = "item-import-error";
 export const ITEM_COPY_ALERT_ID = "item-copy-feedback";
-export const ITEM_IMPORT_NOTHING_MESSAGE =
-  "Нечего импортировать: в заметке нет подходящих ссылок";
 
 export type ItemImportAction =
   | { kind: "none" }
@@ -58,7 +57,7 @@ export async function renameItemTitle(
   return runWithBusyAlert(alerts, {
     busyId: ITEM_RENAME_BUSY_ID,
     errorId: ITEM_RENAME_ERROR_ID,
-    label: "Переименовываю…",
+    label: t("item.actions.renamingBusy"),
     run: () => getCollectorService().items.updateItem(itemId, { title }),
   });
 }
@@ -72,7 +71,7 @@ export async function moveItemToFolder(
   return runWithBusyAlert(alerts, {
     busyId: ITEM_MOVE_BUSY_ID,
     errorId: ITEM_MOVE_ERROR_ID,
-    label: "Перемещаю…",
+    label: t("item.actions.movingBusy"),
     run: () =>
       getCollectorService().folders.moveItemToFolderPath(itemId, folderPath),
   });
@@ -89,7 +88,7 @@ export async function lintItemFile(
   return runWithBusyAlert(alerts, {
     busyId: ITEM_LINT_BUSY_ID,
     errorId: ITEM_LINT_ERROR_ID,
-    label: "Линтую…",
+    label: t("item.actions.lintingBusy"),
     run: async () => {
       const raw = await getCollectorService().items.getItemSource(itemId);
       return getCollectorService().items.updateItemSource(itemId, raw);
@@ -119,8 +118,8 @@ export async function runItemImport(
   return runWithBusyAlert(alerts, {
     busyId: ITEM_IMPORT_BUSY_ID,
     errorId: `job-failed-itemExtractAuto:${itemId}:${shortcode}`,
-    label: "Импортирую…",
-    errorSummary: "Импорт не удался",
+    label: t("item.actions.importingBusy"),
+    errorSummary: t("item.actions.importFailed"),
     run: async () => {
       await getCollectorService().extract.extractItemCandidate(
         itemId,

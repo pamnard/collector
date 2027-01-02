@@ -1,5 +1,6 @@
 import { LayoutDashboard, Menu, Plus, Table } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
+import { useI18n } from "../../i18n";
 import type { SettingsSection } from "../../types/sidebar-mode";
 import type { ViewMode } from "../../types/ui";
 import { cn } from "../../lib/utils";
@@ -36,6 +37,7 @@ export function Header({
   onFolderSelect,
   settingsSection = "general",
 }: HeaderProps) {
+  const { t } = useI18n();
   const { breadcrumbs: itemHeader, actions: itemActions } =
     useItemChromeHeader();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -48,19 +50,19 @@ export function Header({
           type="button"
           onClick={onOpenSidebar}
           className="shrink-0 text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 md:hidden"
-          aria-label="Открыть меню"
+          aria-label={t("nav.openMenu")}
         >
           <Menu size={24} />
         </button>
 
         {variant === "list" && viewMode && onViewModeChange ? (
-          <ButtonGroup aria-label="Вид списка">
+          <ButtonGroup aria-label={t("header.viewModeGroup")}>
             <Button
               type="button"
               variant="secondary"
               size="icon"
-              aria-label="Сетка"
-              title="Сетка"
+              aria-label={t("header.grid")}
+              title={t("header.grid")}
               aria-pressed={viewMode === "grid"}
               className={cn(
                 "border-transparent",
@@ -74,8 +76,8 @@ export function Header({
               type="button"
               variant="secondary"
               size="icon"
-              aria-label="Таблица"
-              title="Таблица"
+              aria-label={t("header.table")}
+              title={t("header.table")}
               aria-pressed={viewMode === "table"}
               className={cn(
                 "border-transparent",
@@ -89,7 +91,7 @@ export function Header({
         ) : variant === "settings" ? (
           <SettingsHeaderBreadcrumbs section={settingsSection} />
         ) : variant === "wanted-links" ? (
-          <ButtonGroup aria-label="Отчёт по битым ссылкам">
+          <ButtonGroup aria-label={t("header.linksReportGroup")}>
             <Button
               type="button"
               variant="secondary"
@@ -101,7 +103,7 @@ export function Header({
               )}
               onClick={() => setSearchParams({}, { replace: true })}
             >
-              Ссылки
+              {t("header.linksTab")}
             </Button>
             <Button
               type="button"
@@ -116,7 +118,7 @@ export function Header({
                 setSearchParams({ tab: "broken" }, { replace: true })
               }
             >
-              Страницы
+              {t("header.pagesTab")}
             </Button>
           </ButtonGroup>
         ) : (
@@ -140,7 +142,7 @@ export function Header({
             onClick={() => onAddClick()}
           >
             <Plus data-icon="inline-start" size={16} />
-            <span className="hidden md:inline">Добавить</span>
+            <span className="hidden md:inline">{t("header.add")}</span>
           </Button>
         )}
         {variant === "item" && (

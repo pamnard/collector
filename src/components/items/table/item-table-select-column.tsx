@@ -1,4 +1,5 @@
 import type { ColumnDef } from "@tanstack/react-table";
+import { t } from "../../../i18n";
 import type { ItemFile } from "@collector/shared";
 import { Checkbox } from "../../ui/checkbox";
 import type { LoadedSelectionState } from "./dashboard-table-selection";
@@ -25,7 +26,7 @@ export function createItemTableSelectColumn(
         <Checkbox
           checked={selection.loadedState === "all"}
           indeterminate={selection.loadedState === "some"}
-          aria-label="Выбрать все загруженные"
+          aria-label={t("table.selectAllLoadedAria")}
           onCheckedChange={(checked) => {
             selection.onSetLoadedSelected(checked === true);
           }}
@@ -44,7 +45,7 @@ export function createItemTableSelectColumn(
         >
           <Checkbox
             checked={selection.isRowSelected(id)}
-            aria-label="Выбрать элемент"
+            aria-label={t("table.selectItemAria")}
             onCheckedChange={() => {
               selection.onToggleRow(id);
             }}
