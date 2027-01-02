@@ -66,13 +66,18 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Test host runtime on Windows
+        if: matrix.platform == 'windows-latest'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib host_runtime
+
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: v__VERSION__
+          # Manual runs only keep workflow artifacts; an empty tagName skips releases.
+          tagName: ${{ github.event_name == 'push' && 'v__VERSION__' || '' }}
           releaseName: Collector v__VERSION__
           releaseBody: |
             Desktop release for Collector v__VERSION__.
@@ -87,3 +92,39 @@ jobs:
           prerelease: false
           uploadWorkflowArtifacts: true
           args: ${{ matrix.args }}
+
+      - name: Smoke test Windows app startup
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP "collector-smoke-$([guid]::NewGuid())"
+          $env:COLLECTOR_DATA_DIR = Join-Path $root 'data'
+          $env:COLLECTOR_CONFIG_DIR = Join-Path $root 'config'
+          $env:COLLECTOR_SHIM_BIN_DIR = Join-Path $root 'bin'
+          $env:COLLECTOR_SMOKE_DIR = Join-Path $root 'smoke'
+          New-Item -ItemType Directory -Path $env:COLLECTOR_DATA_DIR, $env:COLLECTOR_CONFIG_DIR, $env:COLLECTOR_SHIM_BIN_DIR, $env:COLLECTOR_SMOKE_DIR | Out-Null
+          $ready = Join-Path $env:COLLECTOR_SMOKE_DIR 'ready.json'
+          $hostLog = Join-Path $env:COLLECTOR_DATA_DIR 'logs\collector-service.log'
+          $exe = (Resolve-Path 'src-tauri/target/release/collector.exe').Path
+
+          $app = Start-Process -FilePath $exe -PassThru
+          $deadline = (Get-Date).AddSeconds(120)
+          while (-not (Test-Path $ready) -and -not $app.HasExited -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+          }
+          $isReady = Test-Path $ready
+
+          if (-not $app.HasExited) {
+            taskkill /T /F /PID $app.Id
+            if ($LASTEXITCODE -ne 0) { Write-Host "::error::taskkill exited with $LASTEXITCODE" }
+            $app.WaitForExit(10000) | Out-Null
+          } else {
+            Write-Host "collector.exe exited with code $($app.ExitCode)"
+          }
+
+          if (-not $isReady) {
+            if (Test-Path $hostLog) { Get-Content $hostLog | Out-Host } else { Write-Host "$hostLog was not created" }
+            throw 'collector.exe did not write ready.json'
+          }
+          Write-Host "ready.json: $(Get-Content -Raw $ready)"
