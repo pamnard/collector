@@ -133,7 +133,7 @@ export function createItemEmbeddingsService(deps: {
     engine,
     model,
     async deferRefresh(inputs) {
-      await markDeferredItemEmbeddingsStale(deps.getDb(), engine.modelId, inputs);
+      await markDeferredItemEmbeddingsStale(deps.getDb(), engine, inputs);
     },
     async refresh(inputs: ItemEmbeddingRefreshInput[]): Promise<void> {
       if (inputs.length === 0) {

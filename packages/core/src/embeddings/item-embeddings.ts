@@ -234,11 +234,12 @@ export async function recomputeItemEmbeddingsBatch(
 /**
  * Durably flag stored vectors that a deferred refresh would have replaced.
  * Ordinary edits keep `content_revision`, so the fingerprint decides.
- * The old vector stays readable until reconcile recomputes it.
+ * The old vector stays readable until reconcile recomputes it; vectors of
+ * items that lost their signal are removed right away.
  */
 export async function markDeferredItemEmbeddingsStale(
   db: SqlEmbeddingDb,
-  modelId: string,
+  engine: EmbeddingEngine,
   sources: readonly ItemEmbeddingSource[],
 ): Promise<void> {
   const storedById = await getItemEmbeddingsByIds(
@@ -246,6 +247,7 @@ export async function markDeferredItemEmbeddingsStale(
     sources.map((source) => source.itemId),
   );
   const stale: string[] = [];
+  const noSignal: ItemEmbeddingSource[] = [];
   for (const source of sources) {
     const stored = storedById.get(source.itemId);
     if (stored === undefined) {
@@ -257,10 +259,11 @@ export async function markDeferredItemEmbeddingsStale(
       tagNames: source.tagNames,
       body: source.body ?? undefined,
     });
-    if (
-      built === null ||
+    if (built === null) {
+      noSignal.push(source);
+    } else if (
       needsRecompute(stored, {
-        modelId,
+        modelId: engine.modelId,
         contentRevision: source.contentRevision,
         inputFingerprint: fingerprintEmbedText(built.text),
       })
@@ -268,6 +271,8 @@ export async function markDeferredItemEmbeddingsStale(
       stale.push(source.itemId);
     }
   }
+  // Clearing needs no model, and reconcile never revisits no-signal items.
+  await recomputeItemEmbeddingsBatch(db, engine, noSignal);
   for (let offset = 0; offset < stale.length; offset += EMBEDDING_ID_CHUNK) {
     const chunk = stale.slice(offset, offset + EMBEDDING_ID_CHUNK);
     await db.execute(

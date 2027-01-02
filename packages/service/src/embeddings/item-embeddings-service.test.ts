@@ -195,6 +195,14 @@ describe("createItemEmbeddingsService", () => {
     await expect(service.refresh([input("c.md")])).rejects.toThrow(
       /before the model is ready/,
     );
+    await service.deferRefresh([input("a.md")]);
+    expect((await getItemEmbedding(db!, "a.md"))?.contentRevision).toBe(1);
+    await service.deferRefresh([{ ...input("a.md"), title: "Other" }]);
+    expect((await getItemEmbedding(db!, "a.md"))?.contentRevision).toBe(-1);
+    await service.deferRefresh([
+      { ...input("b.md"), title: "", description: "" },
+    ]);
+    expect(await getItemEmbedding(db!, "b.md")).toBeNull();
     expect(encode).not.toHaveBeenCalled();
   });
 });
