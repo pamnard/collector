@@ -522,7 +522,11 @@ echo "==> ABI probe: open :memory: DB + sharp with bundled Node"
   "./${NODE_BIN_NAME}" -e "require('better-sqlite3')(':memory:'); console.log('better-sqlite3 ok')"
   "./${NODE_BIN_NAME}" -e "require('sharp'); console.log('sharp ok')"
   "./${NODE_BIN_NAME}" -e "require('./host_os_native.node').setNonDumpable(); console.log('host_os_native ok')"
-  "./${NODE_BIN_NAME}" -e "const fs=require('fs'),os=require('os'),p=require('path').join(os.tmpdir(),'collector-lock-probe-'+process.pid); const fd=fs.openSync(p,'w+'); const n=require('./host_os_native.node'); if(!n.tryLockExclusive(fd)) throw new Error('lock failed'); n.unlockFile(fd); fs.closeSync(fd); fs.unlinkSync(p); console.log('host_os_native lock ok')"
+  if [[ "$IS_WIN" -eq 1 ]]; then
+    "./${NODE_BIN_NAME}" -e "const fs=require('fs'),os=require('os'),p=require('path').join(os.tmpdir(),'collector-lock-probe-'+process.pid); const n=require('./host_os_native.node'); const h=n.tryLockExclusivePath(p); if(!h) throw new Error('lock failed'); n.unlockPathHandle(h); fs.unlinkSync(p); console.log('host_os_native lock ok')"
+  else
+    "./${NODE_BIN_NAME}" -e "const fs=require('fs'),os=require('os'),p=require('path').join(os.tmpdir(),'collector-lock-probe-'+process.pid); const fd=fs.openSync(p,'w+'); const n=require('./host_os_native.node'); if(!n.tryLockExclusive(fd)) throw new Error('lock failed'); n.unlockFile(fd); fs.closeSync(fd); fs.unlinkSync(p); console.log('host_os_native lock ok')"
+  fi
   "./${NODE_BIN_NAME}" -e "require('playwright'); console.log('playwright ok')"
   "./${NODE_BIN_NAME}" -e "require('onnxruntime-node'); console.log('onnxruntime-node ok')"
   "./${NODE_BIN_NAME}" -e "require('@fontsource/golos-text/package.json'); require('katex/package.json'); require('mermaid/package.json'); console.log('print assets ok')"

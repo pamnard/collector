@@ -42,6 +42,29 @@ export function acquireServiceLock(dataDir: string): ServiceLockGuard {
   mkdirSync(dataDir, { recursive: true });
   const path = serviceLockPath(dataDir);
   const native = loadHostOsNative();
+
+  if (
+    process.platform === "win32" &&
+    typeof native.tryLockExclusivePath === "function" &&
+    typeof native.unlockPathHandle === "function"
+  ) {
+    const handle = native.tryLockExclusivePath(path);
+    if (handle === 0) {
+      throw new AlreadyLockedError();
+    }
+    let released = false;
+    return {
+      dataDir,
+      release: () => {
+        if (released) {
+          return;
+        }
+        released = true;
+        native.unlockPathHandle!(handle);
+      },
+    };
+  }
+
   const flags = constants.O_CREAT | constants.O_RDWR;
 
   const fd = openSync(path, flags, 0o600);

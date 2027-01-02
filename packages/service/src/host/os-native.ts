@@ -10,6 +10,8 @@ export type HostOsNative = {
   setNonDumpable(): void;
   tryLockExclusive(fd: number): boolean;
   unlockFile(fd: number): void;
+  tryLockExclusivePath?(path: string): number;
+  unlockPathHandle?(handle: number): void;
   isPipeClientSameUser(fd: number): boolean;
 };
 
