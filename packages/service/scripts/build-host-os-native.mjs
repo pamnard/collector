@@ -35,7 +35,7 @@ function compileWindows() {
   try {
     execFileSync(
       "cl.exe",
-      ["/nologo", "/LD", "/O2", src, `/Fo:${objFile}`, `/Fe:${outFile}`],
+      ["/nologo", "/LD", "/MD", "/O2", src, `/Fo:${objFile}`, `/Fe:${outFile}`],
       { stdio: "inherit" },
     );
   } catch {
