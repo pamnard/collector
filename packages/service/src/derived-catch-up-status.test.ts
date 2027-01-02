@@ -27,7 +27,7 @@ describe("deriveCatchUpStatusFromJobStats (#767)", () => {
       status: "idle",
       pending: 0,
       running: 0,
-      embeddings: { status: "idle", ready: 0, total: 0 },
+      embeddings: { status: "idle", ready: 0, total: 0, completed: 0 },
     });
   });
 
@@ -54,7 +54,7 @@ describe("deriveCatchUpStatusFromJobStats (#767)", () => {
       status: "running",
       pending: 2,
       running: 1,
-      embeddings: { status: "idle", ready: 0, total: 0 },
+      embeddings: { status: "idle", ready: 0, total: 0, completed: 0 },
     });
   });
 
@@ -106,21 +106,21 @@ describe("createDerivedCatchUpStatusStore", () => {
       status: "running",
       pending: 1,
       running: 0,
-      embeddings: { status: "idle", ready: 0, total: 0 },
+      embeddings: { status: "idle", ready: 0, total: 0, completed: 0 },
     });
     store.set({
       vaultId: "v1",
       status: "running",
       pending: 1,
       running: 0,
-      embeddings: { status: "idle", ready: 0, total: 0 },
+      embeddings: { status: "idle", ready: 0, total: 0, completed: 0 },
     });
     store.set({
       vaultId: null,
       status: "idle",
       pending: 0,
       running: 0,
-      embeddings: { status: "idle", ready: 0, total: 0 },
+      embeddings: { status: "idle", ready: 0, total: 0, completed: 0 },
     });
 
     unsub.unsubscribe();
@@ -159,8 +159,33 @@ describe("createDerivedCatchUpStatusRefresher", () => {
       status: "running",
       pending: 1,
       running: 0,
-      embeddings: { status: "idle", ready: 0, total: 0 },
+      embeddings: { status: "idle", ready: 0, total: 0, completed: 0 },
     });
+  });
+
+  it("publishes completion of an embedding pass never seen as running", async () => {
+    const store = createDerivedCatchUpStatusStore();
+    const counts = { pending: 0, running: 0, succeeded: 1, failed: 0, cancelled: 0 };
+    const refresher = createDerivedCatchUpStatusRefresher({
+      store,
+      stats: async () => ({
+        ...emptyStats,
+        byType: { [refreshEmbeddingsJobType.id]: { ...counts } },
+      }),
+      getActiveVaultId: () => "vault-a",
+    });
+    await refresher.refresh(true);
+    expect(store.get().embeddings).toMatchObject({ status: "idle", completed: 1 });
+
+    counts.running = 1;
+    counts.succeeded = 2;
+    await refresher.refresh(true);
+    expect(store.get().embeddings).toMatchObject({ status: "running", completed: 1 });
+
+    counts.running = 0;
+    counts.succeeded = 3;
+    await refresher.refresh(true);
+    expect(store.get().embeddings).toMatchObject({ status: "idle", completed: 3 });
   });
 
   it("dispose cancels a pending debounce so flush does not run after teardown (#817)", async () => {

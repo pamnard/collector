@@ -22,6 +22,7 @@ const IDLE_EMBEDDINGS: EmbeddingCatchUpStatus = {
   status: "idle",
   ready: 0,
   total: 0,
+  completed: 0,
 };
 
 const IDLE_STATUS: DerivedCatchUpStatus = {
@@ -38,6 +39,8 @@ export function deriveCatchUpStatusFromJobStats(
   options: {
     embeddingReconcileActive?: boolean;
     embeddingCoverage?: { ready: number; total: number } | null;
+    /** Value kept while indexing runs, so it changes only on completion. */
+    previousEmbeddingsCompleted?: number;
   } = {},
 ): DerivedCatchUpStatus {
   const typeStats = stats.byType[itemDerivedRefreshJobType.id];
@@ -52,13 +55,17 @@ export function deriveCatchUpStatusFromJobStats(
   const embActive =
     embJobsActive || options.embeddingReconcileActive === true;
 
-  let embeddings: EmbeddingCatchUpStatus = { ...IDLE_EMBEDDINGS };
+  let embeddings: EmbeddingCatchUpStatus = {
+    ...IDLE_EMBEDDINGS,
+    completed: embStats === undefined ? 0 : embStats.succeeded,
+  };
   if (embActive) {
     const coverage = options.embeddingCoverage;
     embeddings = {
       status: "running",
       ready: coverage?.ready ?? 0,
       total: coverage?.total ?? 0,
+      completed: options.previousEmbeddingsCompleted ?? 0,
     };
   }
 
@@ -109,7 +116,8 @@ export function createDerivedCatchUpStatusStore(
         prev.running === next.running &&
         prev.embeddings.status === next.embeddings.status &&
         prev.embeddings.ready === next.embeddings.ready &&
-        prev.embeddings.total === next.embeddings.total
+        prev.embeddings.total === next.embeddings.total &&
+        prev.embeddings.completed === next.embeddings.completed
       ) {
         return;
       }
@@ -156,8 +164,10 @@ export function createDerivedCatchUpStatusRefresher(deps: {
     const vaultId = deps.getActiveVaultId();
     const embeddingReconcileActive =
       deps.isEmbeddingReconcileActive?.() === true;
+    const previousEmbeddingsCompleted = deps.store.get().embeddings.completed;
     const nextPreview = deriveCatchUpStatusFromJobStats(stats, vaultId, {
       embeddingReconcileActive,
+      previousEmbeddingsCompleted,
     });
     const embActive = nextPreview.embeddings.status === "running";
 
@@ -189,6 +199,7 @@ export function createDerivedCatchUpStatusRefresher(deps: {
         : deriveCatchUpStatusFromJobStats(stats, vaultId, {
             embeddingReconcileActive,
             embeddingCoverage,
+            previousEmbeddingsCompleted,
           });
     deps.store.set(next);
   }

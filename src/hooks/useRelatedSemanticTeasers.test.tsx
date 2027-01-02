@@ -8,14 +8,15 @@ import {
 } from "../components/alerts/AlertBusProvider";
 import { useRelatedSemanticTeasers } from "./useRelatedSemanticTeasers";
 
-const status = (s: "idle" | "running"): DerivedCatchUpStatus => ({
+const status = (s: "idle" | "running", completed = 0): DerivedCatchUpStatus => ({
   vaultId: s === "running" ? "v1" : null,
   status: "idle",
   pending: 0,
   running: 0,
-  embeddings: { status: s, ready: 0, total: s === "running" ? 2 : 0 },
+  embeddings: { status: s, ready: 0, total: s === "running" ? 2 : 0, completed },
 });
 
+let completed = 0;
 let emit: (s: DerivedCatchUpStatus) => void;
 const findSimilarItems = vi.fn<() => Promise<FindSimilarItemsResult>>();
 const mockService = {
@@ -70,8 +71,9 @@ function render() {
 }
 
 function finishIndexing() {
-  act(() => emit(status("running")));
-  act(() => emit(status("idle")));
+  act(() => emit(status("running", completed)));
+  completed += 1;
+  act(() => emit(status("idle", completed)));
 }
 
 const unavailable: FindSimilarItemsResult = {
@@ -86,6 +88,7 @@ const found: FindSimilarItemsResult = {
 describe("useRelatedSemanticTeasers", () => {
   beforeEach(() => {
     findSimilarItems.mockReset();
+    completed = 0;
   });
   afterEach(() => {
     cleanup();
@@ -116,6 +119,15 @@ describe("useRelatedSemanticTeasers", () => {
 
     finishIndexing();
     expect(findSimilarItems).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshes after a pass too short to be seen as running", async () => {
+    findSimilarItems.mockResolvedValue(unavailable);
+    const { result } = render();
+    await waitFor(() => expect(result.current.related.ready).toBe(true));
+    findSimilarItems.mockResolvedValue(found);
+    act(() => emit(status("idle", 1)));
+    await waitFor(() => expect(result.current.related.teasers).toHaveLength(1));
   });
 
   it("refreshes when indexing finishes during the initial load", async () => {

@@ -14,6 +14,11 @@ export interface EmbeddingCatchUpStatus {
   status: "idle" | "running";
   ready: number;
   total: number;
+  /**
+   * Count of finished refreshEmbeddings jobs, published once indexing is idle.
+   * Changes even when a pass was too short to be observed as `running`.
+   */
+  completed: number;
 }
 
 /** Post-save derived index catch-up via `itemDerivedRefresh` jobs (#767). */

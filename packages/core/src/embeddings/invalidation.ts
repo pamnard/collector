@@ -13,6 +13,9 @@ export function fingerprintEmbedText(text: string): string {
   return bytesToHex(sha1Bytes([new TextEncoder().encode(text)]));
 }
 
+/** Stored revision that never matches an item, so reconcile recomputes the row. */
+export const STALE_EMBEDDING_REVISION = -1;
+
 export type EmbeddingIdentity = {
   modelId: string;
   contentRevision: number;

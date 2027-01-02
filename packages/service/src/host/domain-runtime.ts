@@ -13,6 +13,7 @@ import {
 } from "@collector/core";
 import { NodeFileSystemAdapter } from "@collector/core/node";
 import {
+  refreshEmbeddingsJobPayloadSchema,
   refreshEmbeddingsJobType,
   type AppLocale,
   type CollectorProfileLayout,
@@ -284,7 +285,12 @@ export function createServiceDomainRuntime(
     // The index stays the source of truth: reconcile picks these items up
     // once the model is installed.
     if (!itemEmbeddings.model.isReady()) {
-      return;
+      await itemEmbeddings.deferRefresh(inputs);
+      // The model may have become ready meanwhile; its catch-up tick could
+      // already have passed, so enqueue normally in that case.
+      if (!itemEmbeddings.model.isReady()) {
+        return;
+      }
     }
     await enqueueRefreshEmbeddings(requireJobs(), { vaultId, inputs });
   }
@@ -665,9 +671,22 @@ export function createServiceDomainRuntime(
         await itemEmbeddings.model.start();
         jobsQueue = await createJobQueue({
           dbPath: jobsDbPath,
-          cancelActiveTypesOnOpen: itemEmbeddings.model.isReady()
-            ? []
-            : [refreshEmbeddingsJobType.id],
+          ...(itemEmbeddings.model.isReady()
+            ? {}
+            : {
+                cancelActiveOnOpen: {
+                  type: refreshEmbeddingsJobType.id,
+                  onCancel: async (leftover) => {
+                    await ensureInitialized();
+                    for (const job of leftover) {
+                      const payload = refreshEmbeddingsJobPayloadSchema.parse(
+                        JSON.parse(job.payload_json),
+                      );
+                      await itemEmbeddings.deferRefresh(payload.inputs);
+                    }
+                  },
+                },
+              }),
           registry: createHostJobRegistry(),
           onPermanentFailure: (info) => {
             jobPermanentFailure.notify(info);

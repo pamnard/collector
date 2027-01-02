@@ -10,6 +10,7 @@ export {
   FakeEmbeddingEngine,
   deleteItemEmbedding,
   findSimilarItemIds,
+  markDeferredItemEmbeddingsStale,
   getItemEmbedding,
   listItemEmbeddingsForModel,
   putItemEmbedding,

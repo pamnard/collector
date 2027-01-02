@@ -59,8 +59,9 @@ export function useRelatedSemanticTeasers(
   useDismissAlertsOnUnmount([RELATED_SEMANTIC_ERROR_ID]);
   const [teasers, setTeasers] = useState<RelatedTeaser[] | null>(null);
   const [ready, setReady] = useState(false);
-  const embeddingStatus = useDerivedCatchUpStatus().embeddings.status;
-  const previousEmbeddingStatus = useRef(embeddingStatus);
+  const { completed: embeddingsCompleted } =
+    useDerivedCatchUpStatus().embeddings;
+  const previousCompleted = useRef(embeddingsCompleted);
   const [refreshSeq, setRefreshSeq] = useState(0);
   const handledRefreshSeq = useRef(0);
 
@@ -144,14 +145,11 @@ export function useRelatedSemanticTeasers(
   ]);
 
   useEffect(() => {
-    if (
-      previousEmbeddingStatus.current === "running" &&
-      embeddingStatus === "idle"
-    ) {
+    if (previousCompleted.current !== embeddingsCompleted) {
+      previousCompleted.current = embeddingsCompleted;
       setRefreshSeq((seq) => seq + 1);
     }
-    previousEmbeddingStatus.current = embeddingStatus;
-  }, [embeddingStatus]);
+  }, [embeddingsCompleted]);
 
   // After indexing finishes, fill an empty block without hiding the panel.
   // A load still in flight defers this until it settles.

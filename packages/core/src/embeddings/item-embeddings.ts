@@ -27,7 +27,11 @@ import {
   itemSignalNameTokens,
   tokenSetOverlap,
 } from "./folder-move-score.js";
-import { fingerprintEmbedText, needsRecompute } from "./invalidation.js";
+import {
+  STALE_EMBEDDING_REVISION,
+  fingerprintEmbedText,
+  needsRecompute,
+} from "./invalidation.js";
 import type {
   EmbeddingEngine,
   FolderMoveSuggestion,
@@ -225,6 +229,53 @@ export async function recomputeItemEmbeddingsBatch(
     await rebuildCentroidsForItemFolder(db, folderPath, modelIds);
   }
   return present;
+}
+
+/**
+ * Durably flag stored vectors that a deferred refresh would have replaced.
+ * Ordinary edits keep `content_revision`, so the fingerprint decides.
+ * The old vector stays readable until reconcile recomputes it.
+ */
+export async function markDeferredItemEmbeddingsStale(
+  db: SqlEmbeddingDb,
+  modelId: string,
+  sources: readonly ItemEmbeddingSource[],
+): Promise<void> {
+  const storedById = await getItemEmbeddingsByIds(
+    db,
+    sources.map((source) => source.itemId),
+  );
+  const stale: string[] = [];
+  for (const source of sources) {
+    const stored = storedById.get(source.itemId);
+    if (stored === undefined) {
+      continue;
+    }
+    const built = buildEmbedText({
+      title: source.title,
+      description: source.description,
+      tagNames: source.tagNames,
+      body: source.body ?? undefined,
+    });
+    if (
+      built === null ||
+      needsRecompute(stored, {
+        modelId,
+        contentRevision: source.contentRevision,
+        inputFingerprint: fingerprintEmbedText(built.text),
+      })
+    ) {
+      stale.push(source.itemId);
+    }
+  }
+  for (let offset = 0; offset < stale.length; offset += EMBEDDING_ID_CHUNK) {
+    const chunk = stale.slice(offset, offset + EMBEDDING_ID_CHUNK);
+    await db.execute(
+      `UPDATE item_embeddings SET content_revision = ?
+       WHERE item_id IN (${sqlInPlaceholders(chunk.length)})`,
+      [STALE_EMBEDDING_REVISION, ...chunk],
+    );
+  }
 }
 
 /**

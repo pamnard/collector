@@ -63,6 +63,7 @@ export function createHostSessionCtx(
         status: "idle",
         ready: 0,
         total: 0,
+        completed: 0,
       },
     },
     settingsCache: null,

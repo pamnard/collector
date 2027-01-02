@@ -152,6 +152,43 @@ describe("domain runtime with background model install", () => {
     expect(failures).toEqual([]);
   }, 40_000);
 
+  it("re-indexes edits made while the model was unavailable", async () => {
+    const first = await boot();
+    const item = await first.itemsSearch.createItem({
+      title: "Gardening roses",
+      content_type: "note",
+      content: "roses",
+    });
+    await vi.waitFor(() => expect(held).toHaveLength(1), WAIT);
+    held[0]!.writeHead(200).end(BODY);
+    const read = () =>
+      query<{ input_fingerprint: string; content_revision: number }>(
+        `SELECT input_fingerprint, content_revision FROM item_embeddings WHERE item_id = '${item.id}'`,
+      );
+    await vi.waitFor(async () => expect(await read()).toHaveLength(1), WAIT);
+    await waitIndexed(first, 2);
+    const [before] = await read();
+    await first.close();
+    runtime = null;
+    held = [];
+    await rm(join(dataDir, "transformers-cache"), { recursive: true });
+
+    const second = await boot();
+    await second.itemsSearch.updateItem(item.id, {
+      title: "Quantum chromodynamics",
+    });
+    await vi.waitFor(async () => {
+      expect((await read())[0]?.content_revision).toBe(-1);
+    }, WAIT);
+    await vi.waitFor(() => expect(held).toHaveLength(1), WAIT);
+    held[0]!.writeHead(200).end(BODY);
+    await vi.waitFor(async () => {
+      const [after] = await read();
+      expect(after?.content_revision).toBe(before!.content_revision);
+      expect(after?.input_fingerprint).not.toBe(before!.input_fingerprint);
+    }, WAIT);
+  }, 40_000);
+
   it("keeps a failed install out of job failures", async () => {
     mode = "missing";
     const rt = await boot();

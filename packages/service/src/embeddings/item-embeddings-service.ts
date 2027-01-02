@@ -11,6 +11,7 @@ import {
   FakeEmbeddingEngine,
   findSimilarItemIds,
   getItemEmbedding,
+  markDeferredItemEmbeddingsStale,
   planOnDemandFolderEmbeddingInputs,
   recomputeItemEmbeddingsBatch,
   suggestItemFolderMoves,
@@ -36,6 +37,8 @@ export type ItemEmbeddingsService = ItemEmbeddingsPort & {
   ): Promise<FolderMoveSuggestion[]>;
   readonly engine: EmbeddingEngine;
   readonly model: EmbeddingModelManager;
+  /** Remember refreshes skipped while the model is not ready. */
+  deferRefresh(inputs: ItemEmbeddingRefreshInput[]): Promise<void>;
 };
 
 function resolveEmbeddingRuntime(input: {
@@ -129,6 +132,9 @@ export function createItemEmbeddingsService(deps: {
   return {
     engine,
     model,
+    async deferRefresh(inputs) {
+      await markDeferredItemEmbeddingsStale(deps.getDb(), engine.modelId, inputs);
+    },
     async refresh(inputs: ItemEmbeddingRefreshInput[]): Promise<void> {
       if (inputs.length === 0) {
         return;
