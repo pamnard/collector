@@ -45,7 +45,8 @@
     "prepare:service-host": "bash scripts/prepare-service-host-resources.sh",
     "verify:release": "bash scripts/verify-release.sh",
     "tauri": "tauri",
-    "tauri:dev": "bash scripts/tauri-dev.sh"
+    "tauri:dev": "bash scripts/tauri-dev.sh",
+    "screenshots": "node scripts/screenshots/generate-screenshots.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

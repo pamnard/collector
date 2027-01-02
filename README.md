@@ -32,26 +32,35 @@ Most bookmark managers and read-it-later apps lock your library inside a cloud d
 ## ✨ Features
 
 ### Organize & Browse Your Way
-- **Folder collections & tags:** Folders on disk are your collections; tags live directly in YAML frontmatter—no hidden metadata silos.
-- **Grid & Table views:** Switch between a visual masonry-style card grid with cover previews and a dense, sortable table view.
-- **Instant full-text search:** Search across titles, descriptions, tags, URLs, and full markdown bodies powered by local SQLite FTS.
-
-### Read, Write & Render
-- **Rich Markdown viewer:** Full GitHub Flavored Markdown (GFM), KaTeX math formulas, Mermaid diagrams, and syntax-highlighted code blocks.
-- **Source editing:** Inspect and edit raw markdown + frontmatter directly inside the app whenever you need full control.
-- **Local media playback:** Images and videos are stored locally and served by the desktop host—fast and available offline.
-
-### Capture & Sync
-- **Site extractors:** Turn links from **YouTube**, **Pinterest**, **Instagram**, **Reddit**, and **X/Twitter** into clean, self-contained markdown notes with downloaded media.
-- **Telegram sync:** Connect your own Telegram bot to send yourself notes, links, and media on the go and pull them straight into your vault.
+- **Nested folder collections & tags:** Folders on disk are your collections; tags live directly in YAML frontmatter—no hidden metadata silos.
+- **Grid & Table views:** Switch between a visual masonry-style card grid with cover previews and a dense, sortable table view, in dark or light theme.
+- **Instant full-text search:** Search across titles, descriptions, tags, URLs, and full markdown bodies powered by local SQLite FTS5.
 
 | Light theme (Grid) | Table view |
 | :---: | :---: |
 | ![Light theme grid](.github/assets/light-grid.webp) | ![Table view](.github/assets/table-view.webp) |
 
-| Markdown & Mermaid | Articles & Sidecar Media |
+| Nested folders | Tags & filtering | Instant FTS5 search |
+| :---: | :---: | :---: |
+| ![Nested folder collections](.github/assets/feature-folders.webp) | ![Tags and instant filtering](.github/assets/feature-tags.webp) | ![Instant full-text search](.github/assets/feature-search.webp) |
+
+### Read, Discover & Edit
+- **Rich Markdown viewer & TOC:** Full GitHub Flavored Markdown (GFM), KaTeX math formulas, Mermaid diagrams, syntax-highlighted code blocks, and a sticky table of contents.
+- **Local media playback:** Images and videos are stored locally beside your notes and served by the desktop host—fast and available offline.
+- **Related posts & backlinks:** Local semantic embeddings surface a visual grid of related articles right beneath each note, alongside outgoing links and backlinks.
+- **Source editing:** Inspect and edit raw Markdown + YAML frontmatter directly inside the app with the built-in CodeMirror editor.
+
+| Markdown, Mermaid, KaTeX & TOC | Articles & Local Media |
 | :---: | :---: |
-| ![Markdown and Mermaid reader](.github/assets/reader-mermaid.webp) | ![Article with sidecar media](.github/assets/reader-media.webp) |
+| ![Markdown, Mermaid, KaTeX and TOC](.github/assets/reader-mermaid.webp) | ![Article with local sidecar media](.github/assets/reader-media.webp) |
+
+| Related Posts Bento Grid | Source Editor (Markdown + YAML) |
+| :---: | :---: |
+| ![Semantic related articles grid](.github/assets/reader-related.webp) | ![CodeMirror source editor](.github/assets/source-editor.webp) |
+
+### Capture & Sync
+- **Site extractors:** Turn links from **YouTube**, **Pinterest**, **Instagram**, **Reddit**, and **X/Twitter** into clean, self-contained markdown notes with downloaded media.
+- **Telegram sync:** Connect your own Telegram bot to send yourself notes, links, and media on the go and pull them straight into your vault.
 
 ---
 
@@ -73,6 +82,10 @@ Collector automatically checks GitHub Releases for signed in-app updates (`lates
 Packaged installs include **`collector-mcp`** (stdio MCP server) and **`collector-cli`**. Both act as thin clients of the running Collector desktop app, so your AI assistant never touches raw `.md` files or SQLite directly.
 
 Open **Settings → MCP** in the app to copy a ready-to-paste JSON snippet with your exact binary path:
+
+<p align="center">
+  <img src=".github/assets/feature-mcp.webp" alt="Settings MCP configuration" width="520" />
+</p>
 
 ```json
 {

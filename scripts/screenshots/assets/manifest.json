@@ -1,0 +1,164 @@
+{
+  "assets": [
+    {
+      "name": "01-architecture",
+      "file": "01-architecture.webp",
+      "width": 720,
+      "height": 960,
+      "picsumId": 1031,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "02-desk-setup",
+      "file": "02-desk-setup.webp",
+      "width": 840,
+      "height": 620,
+      "picsumId": 1,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "03-cat-window",
+      "file": "03-cat-window.webp",
+      "width": 720,
+      "height": 900,
+      "picsumId": 40,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "04-city-night",
+      "file": "04-city-night.webp",
+      "width": 720,
+      "height": 960,
+      "picsumId": 274,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "05-coffee-pour",
+      "file": "05-coffee-pour.webp",
+      "width": 840,
+      "height": 620,
+      "picsumId": 425,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "06-vintage-camera",
+      "file": "06-vintage-camera.webp",
+      "width": 760,
+      "height": 760,
+      "picsumId": 250,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "07-library-books",
+      "file": "07-library-books.webp",
+      "width": 720,
+      "height": 900,
+      "picsumId": 24,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "08-mountain-cabin",
+      "file": "08-mountain-cabin.webp",
+      "width": 840,
+      "height": 600,
+      "picsumId": 29,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "09-workspace-code",
+      "file": "09-workspace-code.webp",
+      "width": 840,
+      "height": 580,
+      "picsumId": 180,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "10-craft-detail",
+      "file": "10-craft-detail.webp",
+      "width": 720,
+      "height": 920,
+      "picsumId": 366,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "11-food-table",
+      "file": "11-food-table.webp",
+      "width": 760,
+      "height": 760,
+      "picsumId": 292,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "12-minimal-studio",
+      "file": "12-minimal-studio.webp",
+      "width": 720,
+      "height": 900,
+      "picsumId": 326,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "13-music-analog",
+      "file": "13-music-analog.webp",
+      "width": 840,
+      "height": 620,
+      "picsumId": 145,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "14-interior-light",
+      "file": "14-interior-light.webp",
+      "width": 720,
+      "height": 940,
+      "picsumId": 201,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "15-road-travel",
+      "file": "15-road-travel.webp",
+      "width": 840,
+      "height": 620,
+      "picsumId": 1018,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "16-sunset-bridge",
+      "file": "16-sunset-bridge.webp",
+      "width": 720,
+      "height": 920,
+      "picsumId": 1040,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "17-botanical-green",
+      "file": "17-botanical-green.webp",
+      "width": 720,
+      "height": 880,
+      "picsumId": 106,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "18-watch-craft",
+      "file": "18-watch-craft.webp",
+      "width": 840,
+      "height": 600,
+      "picsumId": 175,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "19-studio-wide",
+      "file": "19-studio-wide.webp",
+      "width": 1080,
+      "height": 620,
+      "picsumId": 160,
+      "license": "Unsplash License"
+    },
+    {
+      "name": "20-editorial-wide",
+      "file": "20-editorial-wide.webp",
+      "width": 1080,
+      "height": 620,
+      "picsumId": 367,
+      "license": "Unsplash License"
+    }
+  ]
+}
