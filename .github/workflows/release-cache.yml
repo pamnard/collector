@@ -1,0 +1,89 @@
+name: release-cache
+
+# Warms the Rust release cache on main. Tag and branch builds cannot read each
+# other's caches, but all of them can read caches written on main.
+# scripts/assert-release-cache-parity.test.mjs keeps the cache key inputs in
+# sync with release.yml.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - src-tauri/Cargo.lock
+      - .github/workflows/release-cache.yml
+  schedule:
+    # Twice a week, so GitHub does not evict the cache after 7 idle days.
+    - cron: "0 4 * * 1,4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The job id is part of the rust-cache key and must match release.yml.
+  build-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - ubuntu-22.04
+          - macos-latest
+          - windows-latest
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        id: rust-cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04' && steps.rust-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils \
+            webp-pixbuf-loader \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-libav \
+            gstreamer1.0-alsa \
+            gstreamer1.0-pulseaudio
+
+      - name: Setup Node.js
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: ${{ matrix.platform == 'ubuntu-22.04' && 'npm' || '' }}
+
+      - name: Install frontend dependencies
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      # rust-cache drops the app crate, so the frontend and the bundled host
+      # are not needed to warm dependency artifacts.
+      - name: Build release dependencies
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p dist
+          config="dist/release-cache.tauri.json"
+          echo '{"build":{"beforeBuildCommand":""}}' > "$config"
+          npm run tauri build -- --no-bundle --config "$config"
