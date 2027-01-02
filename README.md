@@ -14,7 +14,7 @@ _Markdown files and media on your disk are the source of truth. A fast local SQL
 
 </div>
 
-![Collector desktop view](.github/assets/hero.webp)
+![Collector desktop view](.github/assets/hero-dark.webp)
 
 ---
 
@@ -38,7 +38,7 @@ Most bookmark managers and read-it-later apps lock your library inside a cloud d
 
 | Light theme (Grid) | Table view |
 | :---: | :---: |
-| ![Light theme grid](.github/assets/light-grid.webp) | ![Table view](.github/assets/table-view.webp) |
+| ![Light theme grid](.github/assets/hero-light.webp) | ![Table view](.github/assets/view-table.webp) |
 
 | Nested folders | Tags & filtering | Instant FTS5 search |
 | :---: | :---: | :---: |
@@ -52,7 +52,7 @@ Most bookmark managers and read-it-later apps lock your library inside a cloud d
 
 | Markdown, Mermaid, KaTeX & TOC | Articles & Local Media |
 | :---: | :---: |
-| ![Markdown, Mermaid, KaTeX and TOC](.github/assets/reader-mermaid.webp) | ![Article with local sidecar media](.github/assets/reader-media.webp) |
+| ![Markdown, Mermaid, KaTeX and TOC](.github/assets/reader-toc.webp) | ![Article with local sidecar media](.github/assets/reader-sidecar.webp) |
 
 | Related Posts Bento Grid | Source Editor (Markdown + YAML) |
 | :---: | :---: |

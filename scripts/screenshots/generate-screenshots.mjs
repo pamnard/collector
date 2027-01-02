@@ -62,11 +62,11 @@ const MIME_TYPES = {
 };
 
 const README_SYNC_MAP = [
-  ["hero-dark.webp", "hero.webp"],
-  ["hero-light.webp", "light-grid.webp"],
-  ["table-view.webp", "table-view.webp"],
-  ["reader-toc.webp", "reader-mermaid.webp"],
-  ["reader-media.webp", "reader-media.webp"],
+  ["hero-dark.webp", "hero-dark.webp"],
+  ["hero-light.webp", "hero-light.webp"],
+  ["table-view.webp", "view-table.webp"],
+  ["reader-toc.webp", "reader-toc.webp"],
+  ["reader-media.webp", "reader-sidecar.webp"],
   ["reader-related.webp", "reader-related.webp"],
   ["source-editor.webp", "source-editor.webp"],
   ["feature-folders.webp", "feature-folders.webp"],
