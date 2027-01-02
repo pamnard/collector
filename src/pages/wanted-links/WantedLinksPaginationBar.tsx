@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui/button";
 import {
   Select,
@@ -24,6 +25,7 @@ export function WantedLinksPaginationBar({
   onPageSize: (size: (typeof PAGE_SIZE_OPTIONS)[number]) => void;
   onPageIndex: (updater: number | ((i: number) => number)) => void;
 }) {
+  const { t } = useI18n();
   if (total <= 0) {
     return null;
   }
@@ -34,11 +36,14 @@ export function WantedLinksPaginationBar({
     <div className="flex items-center justify-between px-2">
       <div className="flex-1 text-sm text-neutral-500 dark:text-neutral-400">
         {pageIndex * pageSize + 1}–
-        {Math.min((pageIndex + 1) * pageSize, total)} из {total}
+        {t("links.pageRangeOf", {
+          upto: Math.min((pageIndex + 1) * pageSize, total),
+          total,
+        })}
       </div>
       <div className="flex items-center space-x-6 lg:space-x-8">
         <div className="flex items-center space-x-2">
-          <p className="text-sm font-medium">На странице</p>
+          <p className="text-sm font-medium">{t("links.perPage")}</p>
           <Select
             value={String(pageSize)}
             onValueChange={(value) => {
@@ -59,7 +64,7 @@ export function WantedLinksPaginationBar({
           </Select>
         </div>
         <div className="flex w-[100px] items-center justify-center text-sm font-medium">
-          Стр. {pageIndex + 1} из {pageCount}
+          {t("links.pageOf", { page: pageIndex + 1, total: pageCount })}
         </div>
         <div className="flex items-center space-x-2">
           <Button
@@ -69,7 +74,7 @@ export function WantedLinksPaginationBar({
             className="hidden size-8 lg:flex"
             onClick={() => onPageIndex(0)}
             disabled={!canPrev || loading}
-            aria-label="На первую страницу"
+            aria-label={t("links.firstPageAria")}
           >
             <ChevronsLeft />
           </Button>
@@ -80,7 +85,7 @@ export function WantedLinksPaginationBar({
             className="size-8"
             onClick={() => onPageIndex((i) => Math.max(0, i - 1))}
             disabled={!canPrev || loading}
-            aria-label="На предыдущую страницу"
+            aria-label={t("links.prevPageAria")}
           >
             <ChevronLeft />
           </Button>
@@ -91,7 +96,7 @@ export function WantedLinksPaginationBar({
             className="size-8"
             onClick={() => onPageIndex((i) => i + 1)}
             disabled={!canNext || loading}
-            aria-label="На следующую страницу"
+            aria-label={t("links.nextPageAria")}
           >
             <ChevronRight />
           </Button>
@@ -102,7 +107,7 @@ export function WantedLinksPaginationBar({
             className="hidden size-8 lg:flex"
             onClick={() => onPageIndex(pageCount - 1)}
             disabled={!canNext || loading}
-            aria-label="На последнюю страницу"
+            aria-label={t("links.lastPageAria")}
           >
             <ChevronsRight />
           </Button>

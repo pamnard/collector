@@ -1,5 +1,6 @@
 import { type CSSProperties } from "react";
 import { PanelLeft } from "lucide-react";
+import { useI18n } from "../../i18n";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import type { Theme } from "../../hooks/useTheme";
 import type { NavFilter } from "../../types/ui";
@@ -44,16 +45,19 @@ interface AppSidebarProps {
   onToggleTheme: () => void;
 }
 
-function panelTitle(mode: SidebarMode): string {
+function panelTitle(
+  mode: SidebarMode,
+  translate: ReturnType<typeof useI18n>["t"],
+): string {
   switch (mode) {
     case "collections":
-      return "Коллекции";
+      return translate("nav.collections");
     case "tags":
-      return "Теги";
+      return translate("nav.tags");
     case "search":
-      return "Поиск";
+      return translate("nav.search");
     case "settings":
-      return "Настройки";
+      return translate("nav.settings");
   }
 }
 
@@ -130,7 +134,8 @@ export function Sidebar({
     finishSelection();
   };
 
-  const pinLabel = pinned ? "Открепить сайдбар" : "Закрепить сайдбар";
+  const { t } = useI18n();
+  const pinLabel = pinned ? t("nav.unpinSidebar") : t("nav.pinSidebar");
 
   const nested = (
     <SidebarProvider
@@ -164,7 +169,7 @@ export function Sidebar({
           >
             <div className="box-border flex shrink-0 items-center gap-2 px-4 py-3">
               <div className="min-w-0 flex-1 text-sm font-medium text-neutral-900 dark:text-neutral-100">
-                {panelTitle(mode)}
+                {panelTitle(mode, t)}
               </div>
               {variant === "docked" && onTogglePin ? (
                 <Button
@@ -236,7 +241,7 @@ export function Sidebar({
       {variant === "drawer" && isOpen && (
         <button
           type="button"
-          aria-label="Закрыть меню"
+          aria-label={t("nav.closeMenu")}
           className="fixed inset-0 bg-black/50 z-40 md:hidden backdrop-blur-xs"
           onClick={onClose}
         />

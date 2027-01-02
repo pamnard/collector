@@ -6,6 +6,7 @@
 
 import type { JobPermanentFailure, Subscription } from "@collector/api";
 import { subscriptionFromTeardown } from "@collector/api";
+import { ENQUEUE_FAILED_ID_PREFIX, translate } from "@collector/shared";
 import type { JobQueue } from "./jobs/job-queue.js";
 
 export type { JobPermanentFailure };
@@ -64,9 +65,9 @@ export function reportEnqueueFailure(
   notifyJobPermanentFailure(
     store,
     {
-      id: `enqueue-failed:${type}:${createId()}`,
+      id: `${ENQUEUE_FAILED_ID_PREFIX}${type}:${createId()}`,
       type,
-      summary: "Не удалось поставить задачу в очередь",
+      summary: translate("en", "service.jobEnqueueFailed"),
       detail: `${type}: ${message}`,
       attempts: 0,
     },

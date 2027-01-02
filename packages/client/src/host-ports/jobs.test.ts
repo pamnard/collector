@@ -216,7 +216,7 @@ describe("createHostJobsPort (#630)", () => {
               expect.objectContaining({
                 id,
                 type: "__test_noop",
-                summary: "Задача «__test_noop» не выполнилась",
+                summary: "Job “__test_noop” failed",
                 detail: "noop permanent fail",
                 attempts: expect.any(Number),
               }),

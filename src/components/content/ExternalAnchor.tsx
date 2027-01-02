@@ -14,6 +14,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { useI18n } from "../../i18n";
 import {
   copyTextToClipboard,
   openExternalHref,
@@ -41,6 +42,7 @@ export function ExternalAnchor({
   ...props
 }: ExternalAnchorProps) {
   const alerts = useAlerts();
+  const { t } = useI18n();
 
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event);
@@ -114,20 +116,20 @@ export function ExternalAnchor({
           }}
         >
           <ExternalLink size={16} />
-          Открыть в браузере
+          {t("content.openInBrowser")}
         </ContextMenuItem>
         <ContextMenuItem
           onClick={() => {
             void copyTextToClipboard(
               alerts,
               href,
-              "Ссылка скопирована",
-              "Не удалось скопировать ссылку",
+              t("content.linkCopied"),
+              t("content.linkCopyFailed"),
             );
           }}
         >
           <Copy size={16} />
-          Копировать ссылку
+          {t("content.copyLink")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

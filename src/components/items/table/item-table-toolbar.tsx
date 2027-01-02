@@ -1,6 +1,7 @@
 import { Columns3 } from "lucide-react";
 import type { Table, VisibilityState } from "@tanstack/react-table";
 import type { ItemFile } from "@collector/shared";
+import { useI18n } from "../../../i18n";
 import { Button } from "../../ui/button";
 import {
   DropdownMenu,
@@ -10,7 +11,10 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "../../ui/dropdown-menu";
-import { ITEM_TABLE_COLUMN_SPECS } from "./item-table-column-specs";
+import {
+  ITEM_TABLE_COLUMN_SPECS,
+  getItemTableColumnLabel,
+} from "./item-table-column-specs";
 
 interface ItemTableToolbarProps {
   selectedCount: number;
@@ -29,6 +33,7 @@ export function ItemTableToolbar({
   table,
   columnVisibility,
 }: ItemTableToolbarProps) {
+  const { locale, t } = useI18n();
   const hideableSpecs = ITEM_TABLE_COLUMN_SPECS.filter(
     (spec) => spec.enableHiding,
   );
@@ -38,7 +43,7 @@ export function ItemTableToolbar({
       <div className="min-h-7 flex items-center gap-3 text-sm text-neutral-600 dark:text-neutral-300">
         {selectedCount > 0 ? (
           <>
-            <span>Выбрано {selectedCount}</span>
+            <span>{t("table.selectedCount", { count: selectedCount })}</span>
             {showSelectAllMatching ? (
               <Button
                 type="button"
@@ -47,7 +52,7 @@ export function ItemTableToolbar({
                 className="h-auto p-0"
                 onClick={onSelectAllMatching}
               >
-                Выбрать все {totalCount}
+                {t("table.selectAllCount", { count: totalCount })}
               </Button>
             ) : null}
           </>
@@ -65,11 +70,13 @@ export function ItemTableToolbar({
           }
         >
           <Columns3 size={16} />
-          Столбцы
+          {t("table.columnsButton")}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-44">
           <DropdownMenuGroup>
-            <DropdownMenuLabel>Видимые столбцы</DropdownMenuLabel>
+            <DropdownMenuLabel>
+              {t("table.visibleColumnsLabel")}
+            </DropdownMenuLabel>
             {hideableSpecs.map((spec) => (
               <DropdownMenuCheckboxItem
                 key={spec.id}
@@ -78,7 +85,7 @@ export function ItemTableToolbar({
                   table.getColumn(spec.id)?.toggleVisibility(!!checked);
                 }}
               >
-                {spec.label}
+                {getItemTableColumnLabel(spec.id, locale)}
               </DropdownMenuCheckboxItem>
             ))}
           </DropdownMenuGroup>

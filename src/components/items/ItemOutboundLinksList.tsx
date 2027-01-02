@@ -1,6 +1,7 @@
 import type { OutboundTextLink } from "@collector/api";
 import { itemPathHref } from "@collector/core";
 import { cn } from "@/lib/utils";
+import { useI18n } from "../../i18n";
 import { ExternalAnchor } from "../content/ExternalAnchor";
 import { InternalNoteAnchor } from "../content/InternalNoteAnchor";
 import {
@@ -22,6 +23,7 @@ export function ItemOutboundLinksList({
   links,
   onNavigate,
 }: ItemOutboundLinksListProps) {
+  const { t } = useI18n();
   const { internal, external } = splitOutboundLinks(links);
 
   return (
@@ -29,7 +31,7 @@ export function ItemOutboundLinksList({
       {internal.length > 0 ? (
         <div>
           <h3 className="mb-2 text-sm font-medium text-neutral-600 dark:text-neutral-300">
-            В коллекторе
+            {t("item.inCollector")}
           </h3>
           <ul
             data-testid="item-outbound-internal-list"
@@ -76,7 +78,7 @@ export function ItemOutboundLinksList({
       {external.length > 0 ? (
         <div>
           <h3 className="mb-2 text-sm font-medium text-neutral-600 dark:text-neutral-300">
-            В интернет
+            {t("item.externalLinks")}
           </h3>
           <ul
             data-testid="item-outbound-external-list"

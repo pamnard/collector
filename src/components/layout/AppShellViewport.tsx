@@ -9,6 +9,7 @@ import {
   SIDEBAR_WIDTH_MAX,
   SIDEBAR_WIDTH_MIN,
 } from "../../lib/sidebar-width";
+import { t } from "../../i18n";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -130,7 +131,7 @@ export function AppShellViewport({
               {...sidebarContentProps}
             />
           </ResizablePanel>
-          <ResizableHandle aria-label="Изменить ширину сайдбара" />
+          <ResizableHandle aria-label={t("nav.resizeSidebar")} />
           <ResizablePanel id="app-main" className="min-h-0 min-w-0">
             {mainColumn}
           </ResizablePanel>

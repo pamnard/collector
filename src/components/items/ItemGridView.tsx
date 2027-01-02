@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useNavigate } from "react-router-dom";
 import Masonry from "react-masonry-css";
 import type { TagWithCount } from "@collector/core";
+import { t } from "../../i18n";
 import { ItemGridCard } from "./ItemGridCard";
 import { DashboardGridSkeleton } from "./DashboardListSkeleton";
 import { useMasonryColumnCount } from "./use-masonry-column-count";
@@ -157,8 +158,8 @@ export function ItemGridView({ dashboard }: ItemGridViewProps) {
           className="py-8 text-center text-neutral-500 dark:text-neutral-400 text-sm"
         >
           {dashboard.isLoadingMore
-            ? "Загрузка…"
-            : "Прокрутите для следующих элементов"}
+            ? t("common.loading")
+            : t("dashboard.scrollForMore")}
         </div>
       )}
     </div>

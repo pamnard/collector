@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { listFolderParentChoices } from "../../lib/folder-actions";
+import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 
 export interface CreateFolderDialogProps {
@@ -32,6 +33,7 @@ export function CreateFolderDialog({
   onOpenChange,
   onConfirm,
 }: CreateFolderDialogProps) {
+  const { t } = useI18n();
   const destinations = useMemo(
     () =>
       listFolderParentChoices(tree).map((row) => ({
@@ -78,16 +80,16 @@ export function CreateFolderDialog({
         <DialogHeader>
           <DialogTitle className="inline-flex items-center gap-2">
             <FolderPlus size={18} className="shrink-0" />
-            Новая папка
+            {t("folder.dialogs.createTitle")}
           </DialogTitle>
           <DialogDescription>
-            Родительская папка (корень хранилища — «/») и имя новой папки.
+            {t("folder.dialogs.createRootDescription")}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <div
             role="listbox"
-            aria-label="Родительская папка"
+            aria-label={t("folder.dialogs.parentFolderAria")}
             className="custom-scrollbar max-h-[min(20rem,45vh)] overflow-y-auto rounded-lg border border-border"
           >
             {destinations.map((row) => {
@@ -120,8 +122,8 @@ export function CreateFolderDialog({
             onChange={(event) => setLeafName(event.target.value)}
             disabled={busy}
             autoFocus
-            placeholder="Имя папки"
-            aria-label="Имя папки"
+            placeholder={t("folder.dialogs.namePlaceholder")}
+            aria-label={t("folder.dialogs.namePlaceholder")}
             onKeyDown={(event) => {
               if (event.key === "Enter" && canSubmit) {
                 event.preventDefault();
@@ -137,10 +139,10 @@ export function CreateFolderDialog({
             disabled={busy}
             onClick={() => handleOpenChange(false)}
           >
-            Отмена
+            {t("common.cancel")}
           </Button>
           <Button type="button" disabled={!canSubmit} onClick={submit}>
-            Создать
+            {t("common.create")}
           </Button>
         </DialogFooter>
       </DialogContent>

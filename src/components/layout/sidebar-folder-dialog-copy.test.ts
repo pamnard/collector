@@ -9,11 +9,11 @@ import {
 describe("folderLeafNameDialogCopy", () => {
   it("builds rename copy from leaf name", () => {
     assert.deepEqual(
-      folderLeafNameDialogCopy({ kind: "rename", path: "projects/notes" }),
+      folderLeafNameDialogCopy({ kind: "rename", path: "projects/notes" }, "en"),
       {
-        title: "Переименовать папку",
-        description: "Новое имя для «notes».",
-        confirmLabel: "Сохранить",
+        title: "Rename folder",
+        description: "New name for “notes”.",
+        confirmLabel: "Save",
         initialValue: "notes",
         placeholder: undefined,
       },
@@ -22,13 +22,13 @@ describe("folderLeafNameDialogCopy", () => {
 
   it("builds create-child copy from parent path", () => {
     assert.deepEqual(
-      folderLeafNameDialogCopy({ kind: "create", path: "projects" }),
+      folderLeafNameDialogCopy({ kind: "create", path: "projects" }, "en"),
       {
-        title: "Новая папка",
-        description: "Дочерняя папка внутри «projects».",
-        confirmLabel: "Создать",
+        title: "New folder",
+        description: "Child folder inside “projects”.",
+        confirmLabel: "Create",
         initialValue: "",
-        placeholder: "Имя папки",
+        placeholder: "Folder name",
       },
     );
   });
@@ -36,10 +36,10 @@ describe("folderLeafNameDialogCopy", () => {
 
 describe("folderDeleteDialogCopy", () => {
   it("uses leaf as title and full path in description", () => {
-    assert.deepEqual(folderDeleteDialogCopy("a/b/c"), {
+    assert.deepEqual(folderDeleteDialogCopy("a/b/c", "en"), {
       title: "c",
       description:
-        "Папка «a/b/c» и все вложенные папки и элементы будут удалены без возможности восстановления.",
+        "Folder “a/b/c” and all nested folders and items will be permanently deleted.",
     });
   });
 });
@@ -47,7 +47,7 @@ describe("folderDeleteDialogCopy", () => {
 describe("defaultCreateFolderParentPath", () => {
   it("uses active folder path when filter is folder", () => {
     assert.equal(
-      defaultCreateFolderParentPath({ type: "folder", folderPath: "inbox" }),
+      defaultCreateFolderParentPath({ type: "folder", folderPath: "inbox" }, "en"),
       "inbox",
     );
   });
@@ -55,7 +55,7 @@ describe("defaultCreateFolderParentPath", () => {
   it("uses empty parent when filter is not a folder", () => {
     assert.equal(defaultCreateFolderParentPath("all"), "");
     assert.equal(
-      defaultCreateFolderParentPath({ type: "tag", tagId: "t1" }),
+      defaultCreateFolderParentPath({ type: "tag", tagId: "t1" }, "en"),
       "",
     );
   });

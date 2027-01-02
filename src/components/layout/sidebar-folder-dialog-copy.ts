@@ -1,4 +1,4 @@
-import { folderLeafName } from "@collector/shared";
+import { folderLeafName, translate, type AppLocale } from "@collector/shared";
 import { isFolderFilter, type NavFilter } from "../../types/ui.ts";
 
 export type SidebarFolderLeafDialog =
@@ -15,33 +15,43 @@ export type FolderLeafNameDialogCopy = {
 
 export function folderLeafNameDialogCopy(
   dialog: SidebarFolderLeafDialog,
+  locale: AppLocale,
 ): FolderLeafNameDialogCopy {
   if (dialog.kind === "rename") {
     const leaf = folderLeafName(dialog.path);
     return {
-      title: "Переименовать папку",
-      description: `Новое имя для «${leaf}».`,
-      confirmLabel: "Сохранить",
+      title: translate(locale, "folder.dialogs.renameTitle"),
+      description: translate(locale, "folder.dialogs.renameDescription", {
+        leaf,
+      }),
+      confirmLabel: translate(locale, "common.save"),
       initialValue: leaf,
       placeholder: undefined,
     };
   }
   return {
-    title: "Новая папка",
-    description: `Дочерняя папка внутри «${dialog.path}».`,
-    confirmLabel: "Создать",
+    title: translate(locale, "folder.dialogs.createTitle"),
+    description: translate(locale, "folder.dialogs.createDescription", {
+      path: dialog.path,
+    }),
+    confirmLabel: translate(locale, "common.create"),
     initialValue: "",
-    placeholder: "Имя папки",
+    placeholder: translate(locale, "folder.dialogs.namePlaceholder"),
   };
 }
 
-export function folderDeleteDialogCopy(folderPath: string): {
+export function folderDeleteDialogCopy(
+  folderPath: string,
+  locale: AppLocale,
+): {
   title: string;
   description: string;
 } {
   return {
     title: folderLeafName(folderPath),
-    description: `Папка «${folderPath}» и все вложенные папки и элементы будут удалены без возможности восстановления.`,
+    description: translate(locale, "folder.dialogs.deleteDescription", {
+      path: folderPath,
+    }),
   };
 }
 

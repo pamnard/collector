@@ -164,7 +164,7 @@ try {
   const created = await rpc(ready.baseUrl, token, "createItem", {
     title: "Isolation smoke",
     content_type: "note",
-    content: "# Привет\n\n$m = 1$",
+    content: "# Hello\n\n$m = 1$",
   });
   if (!created?.id) {
     fail(`createItem returned no id: ${JSON.stringify(created)}`);

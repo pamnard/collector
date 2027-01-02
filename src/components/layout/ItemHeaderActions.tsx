@@ -1,4 +1,5 @@
 import { Code, Eye, Form } from "lucide-react";
+import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 import type { ItemActionId } from "../../lib/item-action-catalog";
 import { ItemActionsMenu } from "../items/ItemActionsMenu";
@@ -35,6 +36,7 @@ interface ItemHeaderActionsProps {
 const iconBtn = "border-transparent";
 
 export function ItemHeaderActions({ actions }: ItemHeaderActionsProps) {
+  const { t } = useI18n();
   if (!actions) {
     return null;
   }
@@ -84,14 +86,14 @@ export function ItemHeaderActions({ actions }: ItemHeaderActionsProps) {
   };
 
   return (
-    <ButtonGroup aria-label="Режим страницы">
+    <ButtonGroup aria-label={t("header.itemModeGroup")}>
       <Button
         type="button"
         variant="secondary"
         size="icon"
-        aria-label="Просмотр"
+        aria-label={t("header.view")}
         aria-pressed={mode === "view"}
-        title="Просмотр"
+        title={t("header.view")}
         className={cn(
           iconBtn,
           mode === "view" ? headerChromeBtnActive : headerChromeBtn,
@@ -105,9 +107,9 @@ export function ItemHeaderActions({ actions }: ItemHeaderActionsProps) {
         type="button"
         variant="secondary"
         size="icon"
-        aria-label="Редактирование формы"
+        aria-label={t("header.formEdit")}
         aria-pressed={mode === "form"}
-        title="Редактирование формы"
+        title={t("header.formEdit")}
         className={cn(
           iconBtn,
           mode === "form" ? headerChromeBtnActive : headerChromeBtn,
@@ -121,9 +123,9 @@ export function ItemHeaderActions({ actions }: ItemHeaderActionsProps) {
         type="button"
         variant="secondary"
         size="icon"
-        aria-label="Исходный текст"
+        aria-label={t("header.sourceText")}
         aria-pressed={mode === "source"}
-        title="Исходный текст"
+        title={t("header.sourceText")}
         className={cn(
           iconBtn,
           mode === "source" ? headerChromeBtnActive : headerChromeBtn,

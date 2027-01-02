@@ -11,6 +11,7 @@ import {
 } from "@collector/core";
 import { useAlerts } from "../components/alerts/AlertBusProvider";
 import { IndexingStatusMessage } from "../components/alerts/IndexingStatusMessage";
+import { useI18n } from "../i18n";
 import {
   useCheckUpdatesOnStart,
   useStartupUpdateCheck,
@@ -44,6 +45,7 @@ export function useShellLayoutAlerts({
   navigate,
 }: UseShellLayoutAlertsInput): void {
   const alerts = useAlerts();
+  const { locale, t } = useI18n();
   const { enabled: checkUpdatesOnStart } = useCheckUpdatesOnStart();
   const [startupUpdateVersion, setStartupUpdateVersion] = useState<
     string | null
@@ -53,13 +55,18 @@ export function useShellLayoutAlerts({
   const isMetadataIndexing =
     indexSync.status === "rebuilding" ||
     (indexSync.status === "running" && !indexSync.metadataReady);
-  const indexingLabel = formatIndexingBannerLabel(indexSync);
+  const indexingLabel = formatIndexingBannerLabel(indexSync, locale);
   const isDerivedCatchUpRunning = derivedCatchUp.status === "running";
-  const derivedCatchUpLabel = formatDerivedCatchUpBannerLabel(derivedCatchUp);
+  const derivedCatchUpLabel = formatDerivedCatchUpBannerLabel(
+    derivedCatchUp,
+    locale,
+  );
   const embeddingCatchUp = derivedCatchUp.embeddings;
   const isEmbeddingCatchUpRunning = embeddingCatchUp.status === "running";
-  const embeddingCatchUpLabel =
-    formatEmbeddingCatchUpBannerLabel(embeddingCatchUp);
+  const embeddingCatchUpLabel = formatEmbeddingCatchUpBannerLabel(
+    embeddingCatchUp,
+    locale,
+  );
 
   const handleStartupUpdateFound = useCallback((version: string) => {
     setStartupUpdateVersion(version);
@@ -72,12 +79,12 @@ export function useShellLayoutAlerts({
       alerts.upsert(SHELL_LAYOUT_ALERT_IDS.loading, {
         tone: "warning",
         dismissible: false,
-        message: <IndexingStatusMessage label="Загрузка…" />,
+        message: <IndexingStatusMessage label={t("common.loading")} />,
       });
     } else {
       alerts.dismiss(SHELL_LAYOUT_ALERT_IDS.loading);
     }
-  }, [alerts, dashboardLoading]);
+  }, [alerts, dashboardLoading, t]);
 
   useEffect(() => {
     if (indexingAlertDecision(isMetadataIndexing) === "upsert") {
@@ -143,17 +150,19 @@ export function useShellLayoutAlerts({
       tone: "info",
       message: (
         <div className="flex flex-wrap items-center gap-2">
-          <span>Доступно обновление {version}.</span>
+          <span>
+            {t("settings.updates.startupAvailableNotice", { version })}
+          </span>
           <button
             type="button"
             onClick={() => navigate("/settings")}
             className="rounded-lg border border-indigo-500/40 px-3 py-1 hover:bg-indigo-500/10 transition-colors"
           >
-            Настройки
+            {t("settings.updates.openSettingsButton")}
           </button>
         </div>
       ),
       onDismiss: () => setStartupUpdateVersion(null),
     });
-  }, [alerts, navigate, startupUpdateVersion]);
+  }, [alerts, navigate, startupUpdateVersion, t]);
 }

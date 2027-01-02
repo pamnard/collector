@@ -1,6 +1,7 @@
 import type { ItemFile } from "@collector/shared";
 import type { ItemFormValues, UpdateItemInput } from "../../types/item";
 import { getCollectorService } from "../../services/collector-client";
+import { t } from "../../i18n";
 import { errorMessage } from "../../services/runtime-error";
 import { finishItemDetailSave } from "./item-detail-after-save";
 import { reloadItemDetailAfterSave } from "./item-detail-save-reload";
@@ -28,7 +29,7 @@ export async function saveItemMetadata(
 ): Promise<boolean> {
   const { id, formValues, gate, sink } = options;
   if (!formValues.title.trim()) {
-    sink.setError("Название обязательно");
+    sink.setError(t("item.titleRequiredError"));
     return false;
   }
 

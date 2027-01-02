@@ -13,6 +13,7 @@ import {
   useDismissAlertsOnUnmount,
 } from "../../components/alerts/AlertBusProvider";
 import { rememberTitles } from "../../lib/item-known-preview";
+import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui/button";
 import {
   Empty,
@@ -47,6 +48,7 @@ import {
 export function WantedTargetsTab() {
   const navigate = useNavigate();
   const alerts = useAlerts();
+  const { t } = useI18n();
   useDismissAlertsOnUnmount([WANTED_LINKS_ERROR_ID]);
 
   const [pageSize, setPageSize] =
@@ -78,13 +80,13 @@ export function WantedTargetsTab() {
       setRows([]);
       alerts.upsert(WANTED_LINKS_ERROR_ID, {
         tone: "danger",
-        message: "Не удалось загрузить битые ссылки",
+        message: t("links.loadTargetsError"),
         detail: errorMessage(error),
       });
     } finally {
       setLoading(false);
     }
-  }, [alerts, pageIndex, pageSize]);
+  }, [alerts, pageIndex, pageSize, t]);
 
   useEffect(() => {
     void loadParents();
@@ -148,7 +150,7 @@ export function WantedTargetsTab() {
       setSourcesByKey((prev) => ({ ...prev, [key]: { kind: "error" } }));
       alerts.upsert(WANTED_LINKS_ERROR_ID, {
         tone: "danger",
-        message: "Не удалось загрузить источники",
+        message: t("links.loadSourcesError"),
         detail: errorMessage(error),
       });
     }
@@ -189,7 +191,7 @@ export function WantedTargetsTab() {
     } catch (error) {
       alerts.upsert(WANTED_LINKS_ERROR_ID, {
         tone: "danger",
-        message: "Не удалось скопировать",
+        message: t("links.copyFailed"),
         detail: errorMessage(error),
       });
     }
@@ -207,9 +209,9 @@ export function WantedTargetsTab() {
           <EmptyMedia variant="icon">
             <Link2Off aria-hidden />
           </EmptyMedia>
-          <EmptyTitle>Битых ссылок нет</EmptyTitle>
+          <EmptyTitle>{t("links.emptyTargetsTitle")}</EmptyTitle>
           <EmptyDescription>
-            Все внутренние ссылки в хранилище ведут на существующие заметки.
+            {t("links.emptyTargetsDescription")}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -219,8 +221,7 @@ export function WantedTargetsTab() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <p className="text-sm text-neutral-600 dark:text-neutral-400">
-        Внутренние ссылки, цели которых нет в хранилище. Разверни строку —
-        увидишь, откуда они ведут.
+        {t("links.targetsDescription")}
       </p>
 
       <div className="rounded-lg border border-black/10 dark:border-white/10">
@@ -228,8 +229,10 @@ export function WantedTargetsTab() {
             <TableHeader className={TABLE_HEADER_CLASS}>
               <TableRow className="hover:bg-transparent">
                 <TableHead className="w-10 px-2" />
-                <TableHead className="px-3">Цель</TableHead>
-                <TableHead className="w-28 px-3 text-right">Источники</TableHead>
+                <TableHead className="px-3">{t("links.targetColumn")}</TableHead>
+                <TableHead className="w-28 px-3 text-right">
+                  {t("links.sourcesColumn")}
+                </TableHead>
                 <TableHead className="w-12 px-2" />
               </TableRow>
             </TableHeader>
@@ -250,8 +253,8 @@ export function WantedTargetsTab() {
                           aria-expanded={isOpen}
                           aria-label={
                             isOpen
-                              ? "Свернуть источники"
-                              : "Развернуть источники"
+                              ? t("links.collapseSources")
+                              : t("links.expandSources")
                           }
                           onClick={() => void toggleExpand(row)}
                         >
@@ -274,8 +277,8 @@ export function WantedTargetsTab() {
                           variant="ghost"
                           size="icon"
                           className="size-8"
-                          aria-label="Копировать цель"
-                          title="Копировать цель"
+                          aria-label={t("links.copyTargetAria")}
+                          title={t("links.copyTargetAria")}
                           onClick={() => void copyTarget(row.rawTarget)}
                         >
                           <Copy size={16} />
@@ -290,7 +293,7 @@ export function WantedTargetsTab() {
                             colSpan={3}
                             className="px-3 py-2 text-neutral-500 dark:text-neutral-400"
                           >
-                            Загрузка источников…
+                            {t("links.loadingSources")}
                           </TableCell>
                         </TableRow>
                       ) : sources?.kind === "error" ? (
@@ -301,7 +304,7 @@ export function WantedTargetsTab() {
                             className="px-3 py-2 text-neutral-500 dark:text-neutral-400"
                           >
                             <span className="inline-flex flex-wrap items-center gap-2">
-                              Не удалось загрузить источники.
+                              {t("links.loadSourcesFail")}
                               <Button
                                 type="button"
                                 variant="secondary"
@@ -310,7 +313,7 @@ export function WantedTargetsTab() {
                                   void fetchSources(row, key, 0, false)
                                 }
                               >
-                                Повторить
+                                {t("common.retry")}
                               </Button>
                             </span>
                           </TableCell>
@@ -357,8 +360,10 @@ export function WantedTargetsTab() {
                                 className="px-3 py-2 text-neutral-500 dark:text-neutral-400"
                               >
                                 <span className="inline-flex flex-wrap items-center gap-2 pl-2">
-                                  Показано {sources.rows.length} из{" "}
-                                  {sources.total}
+                                  {t("links.shownOf", {
+                                    shown: sources.rows.length,
+                                    total: sources.total,
+                                  })}
                                   <Button
                                     type="button"
                                     variant="secondary"
@@ -374,8 +379,8 @@ export function WantedTargetsTab() {
                                     }
                                   >
                                     {sources.kind === "loading-more"
-                                      ? "Загрузка…"
-                                      : "Показать ещё"}
+                                      ? t("common.loading")
+                                      : t("links.showMore")}
                                   </Button>
                                 </span>
                               </TableCell>

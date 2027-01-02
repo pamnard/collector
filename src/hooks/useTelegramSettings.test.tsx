@@ -71,7 +71,7 @@ describe("useTelegramSettings", () => {
     expect(result.current.enabled).toBe(true);
     expect(result.current.folderPath).toBe("Inbox");
     expect(result.current.syncIntervalMinutes).toBe(5);
-    expect(result.current.lastSyncLabel).toBe("ещё не было");
+    expect(result.current.lastSyncLabel).toBe("never");
     expect(result.current.folderItems).toEqual([
       { value: "Inbox", label: "Inbox" },
       { value: "Notes", label: "Notes" },
@@ -226,7 +226,7 @@ describe("useTelegramSettings", () => {
     });
 
     expect(mockService.syncPlugins.syncNow).toHaveBeenCalledWith("telegram");
-    expect(result.current.settings.lastSyncLabel).not.toBe("ещё не было");
+    expect(result.current.settings.lastSyncLabel).not.toBe("never");
     expect(
       result.current.alerts.find((a) => a.id === TELEGRAM_WARN_ID)
         ?.message,

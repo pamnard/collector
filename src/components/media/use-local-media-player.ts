@@ -5,6 +5,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { t } from "../../i18n";
 import { errorMessage } from "../../services/runtime-error";
 
 export const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
@@ -346,8 +347,8 @@ export function useLocalMediaPlayer(options: {
       const message =
         mediaError?.message?.trim() ||
         (mediaError?.code === 4
-          ? "Формат файла не поддерживается"
-          : "Не удалось воспроизвести файл");
+          ? t("media.unsupportedFormatError")
+          : t("media.playFileError"));
       reportError(message);
     };
     const onVolumeChange = () => {

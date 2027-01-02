@@ -28,11 +28,11 @@ describe("ItemHeaderBreadcrumbs", () => {
         onFolderSelect={vi.fn()}
       />,
     );
-    expect(screen.getByRole("navigation", { name: "Путь" })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Breadcrumbs" })).toBeTruthy();
     expect(screen.getByText("Inbox")).toBeTruthy();
     expect(screen.getByText("Note")).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Скопировать id заметки" }),
+      screen.getByRole("button", { name: "Copy item id" }),
     ).toBeTruthy();
     expect(document.querySelectorAll(".animate-pulse").length).toBe(0);
   });
@@ -46,7 +46,7 @@ describe("ItemHeaderBreadcrumbs", () => {
     );
     expect(screen.getByText("Inbox")).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: "Скопировать id заметки" }),
+      screen.getByRole("button", { name: "Copy item id" }),
     ).toBeTruthy();
     const pulses = document.querySelectorAll(".animate-pulse");
     expect(pulses.length).toBe(1);
@@ -57,6 +57,6 @@ describe("ItemHeaderBreadcrumbs", () => {
       <ItemHeaderBreadcrumbs state={null} onFolderSelect={vi.fn()} />,
     );
     expect(container.querySelector(".animate-pulse")).toBeNull();
-    expect(screen.queryByRole("navigation", { name: "Путь" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Breadcrumbs" })).toBeNull();
   });
 });

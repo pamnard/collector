@@ -16,6 +16,7 @@ import {
 } from "../../lib/teaser-layout/pick-layout";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useI18n } from "../../i18n";
 import {
   itemLinksPanelTabs,
   resolveItemLinksTab,
@@ -117,6 +118,7 @@ export function ItemRelatedPanel({
   }
 
   const cols = size?.cols ?? 1;
+  const { t } = useI18n();
   const tabValue = resolveItemLinksTab(preferredTab, tabs);
   const isItemLinksTab = (value: string): value is ItemLinksTabId =>
     value === "related" || value === "outgoing" || value === "backlinks";
@@ -127,7 +129,7 @@ export function ItemRelatedPanel({
         data-testid="item-related-panel"
         data-board={pick?.board ?? board ?? undefined}
         className="border-t border-neutral-200 dark:border-neutral-700"
-        aria-label="Ссылки"
+        aria-label={t("item.linksAria")}
       >
         <div className="px-4 py-5 md:px-8 md:py-6">
           <Tabs
@@ -141,11 +143,11 @@ export function ItemRelatedPanel({
           >
             <TabsList className="mb-1">
               {tabs.showRelated ? (
-                <TabsTrigger value="related">Релевантные</TabsTrigger>
+                <TabsTrigger value="related">{t("item.relatedTab")}</TabsTrigger>
               ) : null}
               {tabs.showOutgoing ? (
                 <TabsTrigger value="outgoing" className="gap-1.5">
-                  Исходящие
+                  {t("item.outboundTab")}
                   <Badge
                     variant="secondary"
                     className="h-5 min-w-5 justify-center px-1.5 text-xs"
@@ -156,7 +158,7 @@ export function ItemRelatedPanel({
               ) : null}
               {tabs.showBacklinks ? (
                 <TabsTrigger value="backlinks" className="gap-1.5">
-                  Обратные ссылки
+                  {t("item.backlinksTab")}
                   <Badge
                     variant="secondary"
                     className="h-5 min-w-5 justify-center px-1.5 text-xs"

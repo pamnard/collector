@@ -29,10 +29,10 @@ describe("FolderDestinationDialog suggestions", () => {
       />,
     );
 
-    expect(screen.getByText("Возможно сюда")).toBeTruthy();
+    expect(screen.getByText("Suggested")).toBeTruthy();
     const listbox = screen.getByRole("listbox", { name: "Папка назначения" });
     const suggestGroup = screen.getByRole("group", {
-      name: "Предлагаемые папки",
+      name: "Suggested folders",
     });
     expect(
       listbox.compareDocumentPosition(suggestGroup) &
@@ -42,7 +42,7 @@ describe("FolderDestinationDialog suggestions", () => {
     const suggestionButtons = within(suggestGroup).getAllByRole("button");
     expect(suggestionButtons).toHaveLength(2);
     fireEvent.click(suggestionButtons[0]!);
-    fireEvent.click(screen.getByRole("button", { name: "Переместить" }));
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
     expect(onConfirm).toHaveBeenCalledWith("Design");
   });
 
@@ -59,6 +59,6 @@ describe("FolderDestinationDialog suggestions", () => {
         onConfirm={() => {}}
       />,
     );
-    expect(screen.queryByText("Возможно сюда")).toBeNull();
+    expect(screen.queryByText("Suggested")).toBeNull();
   });
 });

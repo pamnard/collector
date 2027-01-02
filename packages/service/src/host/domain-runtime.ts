@@ -12,7 +12,12 @@ import {
   migrateLegacyUnifiedProfileLayout,
 } from "@collector/core";
 import { NodeFileSystemAdapter } from "@collector/core/node";
-import type { CollectorProfileLayout } from "@collector/shared";
+import {
+  type AppLocale,
+  type CollectorProfileLayout,
+} from "@collector/shared";
+
+import { detectSystemLocale } from "./system-locale.js";
 import { createAppSettingsService } from "../app-settings.js";
 import {
   createCredentialsService,
@@ -181,6 +186,9 @@ export function createServiceDomainRuntime(
     },
   });
 
+  let detectedLocale: AppLocale | undefined;
+  const systemLocale = (): AppLocale => (detectedLocale ??= detectSystemLocale());
+
   const appSettings = createAppSettingsService({
     fs,
     ensureConfigDir: async () => {
@@ -193,7 +201,11 @@ export function createServiceDomainRuntime(
     writeDevMockSettings: () => {
       throw new Error("dev mock settings are not supported in service host");
     },
+    detectSystemLocale: systemLocale,
   });
+
+  const getLocale = (): AppLocale =>
+    appSettings.getAppSettingsSync()?.locale ?? systemLocale();
 
   const dashboardSnapshot = createDashboardSnapshotService({
     fs,
@@ -425,6 +437,7 @@ export function createServiceDomainRuntime(
       mediaCover.invalidateThumbnailPathCache(itemId),
     onVaultPresentationChanged: (payload) =>
       vaultPresentationChanged.notify(payload),
+    getLocale,
   });
 
   phaseBHandlerBindings.refreshEmbeddings = createRefreshEmbeddingsHandler({
@@ -464,6 +477,7 @@ export function createServiceDomainRuntime(
       );
       return cover?.data ?? null;
     },
+    getLocale,
   });
 
   phaseBHandlerBindings.exportItemPdf = createExportItemPdfHandler({
@@ -515,6 +529,7 @@ export function createServiceDomainRuntime(
     requireJobs,
     jobPermanentFailure,
     wakePolicies: options.wakePolicies,
+    getLocale,
   });
 
   const instagramExtractor = createInstagramExtractorPlugin({
@@ -570,6 +585,7 @@ export function createServiceDomainRuntime(
       extract.extractItemCandidate(itemId, candidate),
     extractAutoAttempts: createExtractAutoAttemptStore({ fs, dataDir }),
     jobPermanentFailure,
+    getLocale,
   });
 
   // Boot order: open()/start() may run before ensureActiveVault. Wake again on

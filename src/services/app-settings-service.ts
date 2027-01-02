@@ -1,14 +1,17 @@
 import {
   DEFAULT_APP_SETTINGS,
+  isAppLocale,
   type AppSettings,
 } from "@collector/shared";
 import { mergeAppSettings } from "@collector/core";
 import { createAppSettingsService } from "@collector/service";
 import { UnsupportedBrowserFsAdapter } from "../adapters/unsupported-fs";
 import { isDevMock } from "../dev/is-dev-mock";
+import { detectBrowserSystemLocale } from "../i18n";
 
 const LEGACY_KEYS = {
   theme: "theme",
+  locale: "locale",
   activeVaultId: "active-vault-id",
   viewMode: "dashboard_view_mode",
   navFilter: "nav_active_filter",
@@ -30,6 +33,7 @@ async function ensureConfigDir(): Promise<string> {
 
 function readLegacySettings(): Partial<AppSettings> {
   const theme = localStorage.getItem(LEGACY_KEYS.theme);
+  const locale = localStorage.getItem(LEGACY_KEYS.locale);
   const activeVaultId = localStorage.getItem(LEGACY_KEYS.activeVaultId);
   const viewMode = localStorage.getItem(LEGACY_KEYS.viewMode);
   const navFilter = localStorage.getItem(LEGACY_KEYS.navFilter);
@@ -38,6 +42,7 @@ function readLegacySettings(): Partial<AppSettings> {
 
   return {
     theme: theme === "light" || theme === "dark" ? theme : undefined,
+    locale: isAppLocale(locale) ? locale : undefined,
     active_vault_id: activeVaultId ?? null,
     view_mode: viewMode === "grid" || viewMode === "table" ? viewMode : undefined,
     nav_filter:
@@ -69,6 +74,7 @@ const appSettings = createAppSettingsService({
   readLegacySettings,
   readDevMockSettings,
   writeDevMockSettings,
+  detectSystemLocale: detectBrowserSystemLocale,
 });
 
 export const ensureAppSettings = appSettings.ensureAppSettings;

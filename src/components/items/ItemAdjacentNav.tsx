@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import type { AdjacentItemRef, AdjacentItemsResult } from "@collector/api";
+import { useI18n } from "../../i18n";
 
 type ItemAdjacentNavProps = {
   adjacent: AdjacentItemsResult | null;
@@ -16,7 +17,8 @@ function AdjacentLink({
   item: AdjacentItemRef;
   onNavigate: (itemId: string) => void;
 }) {
-  const label = side === "prev" ? "Назад" : "Вперёд";
+  const { t } = useI18n();
+  const label = side === "prev" ? t("item.prevItem") : t("item.nextItem");
   const isPrev = side === "prev";
   const textRef = useRef<HTMLSpanElement>(null);
   const [squarePx, setSquarePx] = useState(0);
@@ -67,13 +69,14 @@ function AdjacentLink({
 }
 
 export function ItemAdjacentNav({ adjacent, onNavigate }: ItemAdjacentNavProps) {
+  const { t } = useI18n();
   if (!adjacent || (!adjacent.prev && !adjacent.next)) {
     return null;
   }
 
   return (
     <nav
-      aria-label="Соседние элементы в папке"
+      aria-label={t("item.adjacentNavAria")}
       className="flex items-center gap-4"
     >
       {adjacent.prev ? (

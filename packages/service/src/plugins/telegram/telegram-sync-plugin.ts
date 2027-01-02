@@ -13,6 +13,7 @@ import type {
   SyncPlugin,
 } from "@collector/api";
 import { runWithConcurrency, type FileSystemAdapter } from "@collector/core";
+import { translate, type AppLocale } from "@collector/shared";
 import {
   createTelegramBotApi,
   formatTelegramSyncError,
@@ -56,6 +57,7 @@ export interface TelegramSyncPluginDeps {
   resolveActiveVaultId: () => Promise<string>;
   listFolderTree: () => Promise<FolderTreeNode[]>;
   api?: TelegramBotApi;
+  getLocale?: () => AppLocale;
 }
 
 async function loadMediaForMessages(
@@ -63,6 +65,7 @@ async function loadMediaForMessages(
   token: string,
   messages: TelegramMessage[],
   warnings: string[],
+  locale: AppLocale,
 ): Promise<Array<{ name: string; bytes: Uint8Array }>> {
   const media: Array<{ name: string; bytes: Uint8Array }> = [];
   const usedNames = new Set<string>();
@@ -97,7 +100,10 @@ async function loadMediaForMessages(
       } catch (error) {
         if (isTelegramDownloadLimitError(error)) {
           warnings.push(
-            `Файл пропущен: превышает лимит 20 МБ (${target.kind}, message ${message.message_id}).`,
+            translate(locale, "service.telegramFileSkippedLimit", {
+              kind: target.kind,
+              messageId: message.message_id,
+            }),
           );
           continue;
         }
@@ -264,6 +270,8 @@ export function createTelegramSyncPlugin(
       const token = await readToken();
       const { vaultId, config: loaded } = await loadConfig({ fresh: true });
 
+      const locale = deps.getLocale?.() ?? "en";
+
       if (!token || !loaded.enabled) {
         return { items: [], nextCursor: cursor };
       }
@@ -271,7 +279,7 @@ export function createTelegramSyncPlugin(
       try {
         await api.ensurePollingClearsWebhook(token);
       } catch (error) {
-        throw new Error(formatTelegramSyncError(error));
+        throw new Error(formatTelegramSyncError(error, locale));
       }
 
       let config = await flushAwaitingDeletes(token, vaultId, loaded);
@@ -289,7 +297,7 @@ export function createTelegramSyncPlugin(
       try {
         updates = await api.getUpdates(token, { offset, timeout: 0 });
       } catch (error) {
-        throw new Error(formatTelegramSyncError(error));
+        throw new Error(formatTelegramSyncError(error, locale));
       }
 
       const importable = collectImportableMessages(updates).filter(
@@ -362,13 +370,16 @@ export function createTelegramSyncPlugin(
           token,
           album.messages,
           warnings,
+          locale,
         );
         const hasBody = album.messages.some(
           (m) => telegramMessageFormattedBody(m) !== undefined,
         );
         if (media.length === 0 && !hasBody) {
           warnings.push(
-            `Альбом пропущен: нет импортируемого содержимого (${album.media_group_id}).`,
+            translate(locale, "service.telegramAlbumSkippedEmpty", {
+              mediaGroupId: album.media_group_id,
+            }),
           );
           albums.delete(key);
           continue;
@@ -388,13 +399,16 @@ export function createTelegramSyncPlugin(
           token,
           [message],
           warnings,
+          locale,
         );
         if (
           media.length === 0 &&
           telegramMessageFormattedBody(message) === undefined
         ) {
           warnings.push(
-            `Сообщение пропущено: нет импортируемого содержимого (${message.message_id}).`,
+            translate(locale, "service.telegramMessageSkippedEmpty", {
+              messageId: message.message_id,
+            }),
           );
           continue;
         }

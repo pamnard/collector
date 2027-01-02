@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTheme } from "../../hooks/useTheme";
+import { useI18n } from "../../i18n";
 import {
   fixMermaidEdgeLabelsInDom,
   getMermaid,
@@ -22,6 +23,7 @@ type RenderState =
   | { status: "error"; message: string };
 
 export function MermaidDiagram({ source }: MermaidDiagramProps) {
+  const { t } = useI18n();
   const reactId = useId();
   const baseId = mermaidRenderDomId(reactId);
   const renderSeq = useRef(0);
@@ -83,7 +85,9 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
   if (state.status === "loading") {
     return (
       <div className="markdown-mermaid-body custom-scrollbar" aria-busy="true">
-        <p className="markdown-mermaid-status">Загрузка диаграммы…</p>
+        <p className="markdown-mermaid-status">
+          {t("content.diagramLoading")}
+        </p>
       </div>
     );
   }
@@ -92,7 +96,7 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
     return (
       <div className="markdown-mermaid-body custom-scrollbar" role="alert">
         <p className="markdown-mermaid-error-title">
-          Не удалось нарисовать диаграмму
+          {t("content.diagramError")}
         </p>
         <p className="markdown-mermaid-error-message">{state.message}</p>
         <pre className="markdown-mermaid-source custom-scrollbar">{source}</pre>

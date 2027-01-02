@@ -1,4 +1,5 @@
 import { Folder, Hash, Link2Off, Moon, Search, Settings, Sun } from "lucide-react";
+import { useI18n } from "../../i18n";
 import type { Theme } from "../../hooks/useTheme";
 import type { SidebarMode } from "../../types/sidebar-mode";
 import {
@@ -25,12 +26,12 @@ interface SidebarIconRailProps {
 
 const NAV_ITEMS: Array<{
   mode: Exclude<SidebarMode, "settings">;
-  label: string;
+  labelKey: "nav.collections" | "nav.tags" | "nav.search";
   icon: typeof Folder;
 }> = [
-  { mode: "collections", label: "Коллекции", icon: Folder },
-  { mode: "tags", label: "Теги", icon: Hash },
-  { mode: "search", label: "Поиск", icon: Search },
+  { mode: "collections", labelKey: "nav.collections", icon: Folder },
+  { mode: "tags", labelKey: "nav.tags", icon: Hash },
+  { mode: "search", labelKey: "nav.search", icon: Search },
 ];
 
 const railButtonClassName =
@@ -61,8 +62,9 @@ export function SidebarIconRail({
   theme,
   onToggleTheme,
 }: SidebarIconRailProps) {
+  const { t } = useI18n();
   const themeLabel =
-    theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему";
+    theme === "dark" ? t("nav.enableLightTheme") : t("nav.enableDarkTheme");
 
   return (
     <div className="flex h-full shrink-0">
@@ -76,22 +78,25 @@ export function SidebarIconRail({
           <SidebarGroup className="p-0">
             <SidebarGroupContent>
               <SidebarMenu>
-                {NAV_ITEMS.map((item) => (
-                  <SidebarMenuItem key={item.mode}>
-                    <SidebarMenuButton
-                      tooltip={{ children: item.label, hidden: false }}
-                      isActive={mode === item.mode && !wantedLinksActive}
-                      onClick={() => onModeChange(item.mode)}
-                      className={railButtonClassName}
-                    >
-                      <item.icon size={20} strokeWidth={2.5} />
-                      <span className="sr-only">{item.label}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
+                {NAV_ITEMS.map((item) => {
+                  const label = t(item.labelKey);
+                  return (
+                    <SidebarMenuItem key={item.mode}>
+                      <SidebarMenuButton
+                        tooltip={{ children: label, hidden: false }}
+                        isActive={mode === item.mode && !wantedLinksActive}
+                        onClick={() => onModeChange(item.mode)}
+                        className={railButtonClassName}
+                      >
+                        <item.icon size={20} strokeWidth={2.5} />
+                        <span className="sr-only">{label}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
                 <SidebarMenuItem>
                   <SidebarMenuButton
-                    tooltip={{ children: "Битые ссылки", hidden: false }}
+                    tooltip={{ children: t("nav.brokenLinks"), hidden: false }}
                     isActive={wantedLinksActive}
                     onClick={onOpenWantedLinks}
                     className={railButtonClassName}
@@ -106,8 +111,10 @@ export function SidebarIconRail({
                       ) : null}
                     </span>
                     <span className="sr-only">
-                      Битые ссылки
-                      {wantedLinksPresent ? " — есть битые ссылки" : ""}
+                      {t("nav.brokenLinks")}
+                      {wantedLinksPresent
+                        ? t("nav.brokenLinksPresentSuffix")
+                        : ""}
                     </span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
@@ -135,13 +142,13 @@ export function SidebarIconRail({
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton
-                tooltip={{ children: "Настройки", hidden: false }}
+                tooltip={{ children: t("nav.settings"), hidden: false }}
                 isActive={mode === "settings"}
                 onClick={() => onModeChange("settings")}
                 className={railButtonClassName}
               >
                 <Settings size={20} strokeWidth={2.5} />
-                <span className="sr-only">Настройки</span>
+                <span className="sr-only">{t("nav.settings")}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>

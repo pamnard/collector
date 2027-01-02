@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { INBOX_FOLDER_NAME } from "@collector/shared";
+import { useI18n } from "../../i18n";
 import { useShell } from "../layout/AppLayout";
 import { useFolderTree } from "../../hooks/useFolderTree";
 import { collectFolderPathsFlat, sortFolderPathsFlat } from "../../lib/folder-actions";
@@ -17,6 +18,7 @@ interface FolderPickerProps {
 }
 
 export function FolderPicker({ value, onChange }: FolderPickerProps) {
+  const { t } = useI18n();
   const { vaultRevision } = useShell();
   const tree = useFolderTree(vaultRevision);
   const paths = useMemo(() => {
@@ -39,7 +41,9 @@ export function FolderPicker({ value, onChange }: FolderPickerProps) {
 
   return (
     <div>
-      <span className="text-sm font-medium">Папка</span>
+      <span className="text-sm font-medium">
+        {t("folder.dialogs.folderLabel")}
+      </span>
       <Select
         value={selectValue}
         onValueChange={(next) => {

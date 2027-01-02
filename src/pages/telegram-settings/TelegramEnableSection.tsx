@@ -1,4 +1,5 @@
 import { Switch } from "../../components/ui/switch";
+import { useI18n } from "../../i18n";
 
 type Props = {
   enabled: boolean;
@@ -13,12 +14,15 @@ export function TelegramEnableSection({
   loading,
   toggleEnabled,
 }: Props) {
+  const { t } = useI18n();
   return (
     <div className="p-4 flex items-center justify-between gap-4">
       <div>
-        <p className="font-medium">Включить</p>
+        <p className="font-medium">{t("settings.telegram.enableTitle")}</p>
         <p className="text-neutral-500 dark:text-neutral-400 mt-1">
-          {enabled ? "Синхронизация включена" : "Синхронизация выключена"}
+          {enabled
+            ? t("settings.telegram.syncEnabled")
+            : t("settings.telegram.syncDisabled")}
         </p>
       </div>
       <Switch
@@ -27,7 +31,7 @@ export function TelegramEnableSection({
         onCheckedChange={(checked) => {
           void toggleEnabled(checked);
         }}
-        aria-label="Включить синхронизацию"
+        aria-label={t("settings.telegram.enableLabel")}
       />
     </div>
   );

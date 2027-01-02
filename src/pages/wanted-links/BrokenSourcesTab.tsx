@@ -22,6 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from "../../components/ui/table";
+import { useI18n } from "../../i18n";
 import { getCollectorService } from "../../services/collector-client";
 import { errorMessage } from "../../services/runtime-error";
 import { cn } from "../../lib/utils";
@@ -36,6 +37,7 @@ import {
 export function BrokenSourcesTab() {
   const navigate = useNavigate();
   const alerts = useAlerts();
+  const { t } = useI18n();
   useDismissAlertsOnUnmount([BROKEN_OUTGOING_ERROR_ID]);
 
   const [pageSize, setPageSize] =
@@ -67,13 +69,13 @@ export function BrokenSourcesTab() {
       setRows([]);
       alerts.upsert(BROKEN_OUTGOING_ERROR_ID, {
         tone: "danger",
-        message: "Не удалось загрузить страницы с битыми ссылками",
+        message: t("links.loadBrokenPagesError"),
         detail: errorMessage(error),
       });
     } finally {
       setLoading(false);
     }
-  }, [alerts, pageIndex, pageSize]);
+  }, [alerts, pageIndex, pageSize, t]);
 
   useEffect(() => {
     void loadParents();
@@ -91,10 +93,9 @@ export function BrokenSourcesTab() {
           <EmptyMedia variant="icon">
             <Link2Off aria-hidden />
           </EmptyMedia>
-          <EmptyTitle>Нет заметок с битыми исходящими</EmptyTitle>
+          <EmptyTitle>{t("links.emptyBrokenTitle")}</EmptyTitle>
           <EmptyDescription>
-            У всех заметок исходящие внутренние ссылки ведут на существующие
-            цели.
+            {t("links.emptyBrokenDescription")}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -104,8 +105,7 @@ export function BrokenSourcesTab() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <p className="text-sm text-neutral-600 dark:text-neutral-400">
-        Заметки, у которых есть хотя бы одна битая исходящая внутренняя ссылка.
-        Кликни строку — откроется заметка.
+        {t("links.brokenDescription")}
       </p>
 
       <div className="rounded-lg border border-black/10 dark:border-white/10">
@@ -113,8 +113,10 @@ export function BrokenSourcesTab() {
             <TableHeader className={TABLE_HEADER_CLASS}>
               <TableRow className="hover:bg-transparent">
                 <TableHead className="w-10 px-2" />
-                <TableHead className="px-3">Заметка</TableHead>
-                <TableHead className="w-28 px-3 text-right">Битые</TableHead>
+                <TableHead className="px-3">{t("links.noteColumn")}</TableHead>
+                <TableHead className="w-28 px-3 text-right">
+                  {t("links.brokenColumn")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

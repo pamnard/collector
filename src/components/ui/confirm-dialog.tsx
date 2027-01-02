@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useI18n } from "../../i18n";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,12 +29,15 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = "Удалить",
-  cancelLabel = "Отмена",
+  confirmLabel,
+  cancelLabel,
   confirmVariant = "destructive",
   busy: busyProp,
   onConfirm,
 }: ConfirmDialogProps) {
+  const { t } = useI18n();
+  const resolvedConfirmLabel = confirmLabel ?? t("common.delete");
+  const resolvedCancelLabel = cancelLabel ?? t("common.cancel");
   const [internalBusy, setInternalBusy] = useState(false);
   const busy = Boolean(busyProp) || internalBusy;
 
@@ -68,7 +72,7 @@ export function ConfirmDialog({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>{cancelLabel}</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{resolvedCancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             type="button"
             variant={confirmVariant}
@@ -78,7 +82,7 @@ export function ConfirmDialog({
               void handleConfirm();
             }}
           >
-            {confirmLabel}
+            {resolvedConfirmLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

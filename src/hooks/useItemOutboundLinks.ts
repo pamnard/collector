@@ -12,6 +12,7 @@ import {
 } from "./item-leaving-after-delete";
 import { useItemPruneEffect } from "./useItemPruneEffect";
 import { getCollectorService } from "../services/collector-client";
+import { t } from "../i18n";
 import { errorMessage } from "../services/runtime-error";
 
 const ITEM_OUTBOUND_ERROR_ID = "item-outbound-error";
@@ -93,7 +94,7 @@ export function useItemOutboundLinks(
         });
         alerts.upsert(ITEM_OUTBOUND_ERROR_ID, {
           tone: "danger",
-          message: `Не удалось загрузить исходящие ссылки: ${message}`,
+          message: t("item.outboundLoadError", { message }),
         });
         setOutbound([]);
       }

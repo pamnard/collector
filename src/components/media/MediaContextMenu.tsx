@@ -13,6 +13,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { useI18n } from "../../i18n";
 import {
   copyVaultImageToClipboard,
   openVaultMediaInDefaultApp,
@@ -47,6 +48,7 @@ export function MediaContextMenu({
   onOpenChange,
 }: MediaContextMenuProps) {
   const alerts = useAlerts();
+  const { t } = useI18n();
   const path = sourcePath?.trim() || null;
   if (!path) {
     return <>{children}</>;
@@ -67,7 +69,7 @@ export function MediaContextMenu({
             }}
           >
             <Copy size={16} />
-            Копировать изображение
+            {t("media.copyImage")}
           </ContextMenuItem>
         ) : null}
         <ContextMenuItem
@@ -76,7 +78,7 @@ export function MediaContextMenu({
           }}
         >
           <Save size={16} />
-          Сохранить как…
+          {t("media.saveAs")}
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem
@@ -85,7 +87,7 @@ export function MediaContextMenu({
           }}
         >
           <ExternalLink size={16} />
-          Открыть в программе по умолчанию
+          {t("media.openInDefaultApp")}
         </ContextMenuItem>
         <ContextMenuItem
           onClick={() => {
@@ -93,7 +95,7 @@ export function MediaContextMenu({
           }}
         >
           <FolderOpen size={16} />
-          Показать в папке
+          {t("media.revealInFolder")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

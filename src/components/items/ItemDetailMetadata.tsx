@@ -19,6 +19,7 @@ import {
   useDismissAlertsOnUnmount,
 } from "../alerts/AlertBusProvider";
 import { ExternalAnchor } from "../content/ExternalAnchor";
+import { t as translateGlobal, useI18n } from "../../i18n";
 import {
   inferPropertyKind,
   type PropertyKind,
@@ -134,6 +135,7 @@ function MetadataRow({
 
 export function ItemDetailMetadata({ item }: ItemDetailMetadataProps) {
   const alerts = useAlerts();
+  const { t } = useI18n();
   useDismissAlertsOnUnmount([METADATA_LOAD_ERROR_ID]);
   const [entries, setEntries] = useState<Array<[string, unknown]> | null>(null);
 
@@ -160,7 +162,7 @@ export function ItemDetailMetadata({ item }: ItemDetailMetadataProps) {
         });
         alerts.upsert(METADATA_LOAD_ERROR_ID, {
           tone: "danger",
-          message: `Не удалось прочитать свойства файла: ${message}`,
+          message: translateGlobal("item.metadata.loadError", { message }),
         });
         setEntries([]);
       });
@@ -171,7 +173,7 @@ export function ItemDetailMetadata({ item }: ItemDetailMetadataProps) {
 
   return (
     <ItemDetailAsideSection
-      title="Метаданные"
+      title={t("item.metadata.title")}
       className="@container"
       defaultOpen={false}
     >
@@ -180,7 +182,7 @@ export function ItemDetailMetadata({ item }: ItemDetailMetadataProps) {
       )}
       {entries !== null && entries.length === 0 && (
         <p className="text-sm text-neutral-500 dark:text-neutral-400">
-          Нет свойств во frontmatter.
+          {t("item.metadata.emptyFrontmatter")}
         </p>
       )}
       <dl className={METADATA_DL_CLASS}>
@@ -193,10 +195,10 @@ export function ItemDetailMetadata({ item }: ItemDetailMetadataProps) {
               </MetadataRow>
             );
           })}
-        <MetadataRow label="Слова" icon={WholeWord}>
+        <MetadataRow label={t("item.metadata.words")} icon={WholeWord}>
           {item.word_count}
         </MetadataRow>
-        <MetadataRow label="Символы" icon={ALargeSmall}>
+        <MetadataRow label={t("item.metadata.characters")} icon={ALargeSmall}>
           {item.character_count}
         </MetadataRow>
       </dl>

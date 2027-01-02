@@ -1,5 +1,6 @@
 import { Check, ChevronDown, ChevronUp, Copy, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { useI18n } from "../../i18n";
 
 export type AlertTone = "warning" | "danger" | "info";
 
@@ -26,6 +27,7 @@ interface AlertProps {
 
 /** Single alert chrome. No spinner — callers compose content. */
 export function Alert({ tone, children, detail, onDismiss }: AlertProps) {
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const hasDetail = detail !== undefined && detail.length > 0;
@@ -56,7 +58,9 @@ export function Alert({ tone, children, detail, onDismiss }: AlertProps) {
             }}
             className={iconBtnClass}
             aria-expanded={expanded}
-            aria-label={expanded ? "Скрыть подробности" : "Показать подробности"}
+            aria-label={
+              expanded ? t("alerts.hideDetails") : t("alerts.showDetails")
+            }
           >
             {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
           </button>
@@ -66,7 +70,7 @@ export function Alert({ tone, children, detail, onDismiss }: AlertProps) {
             type="button"
             onClick={onDismiss}
             className={iconBtnClass}
-            aria-label="Скрыть"
+            aria-label={t("alerts.dismiss")}
           >
             <X size={16} />
           </button>
@@ -81,7 +85,7 @@ export function Alert({ tone, children, detail, onDismiss }: AlertProps) {
                 void copyDetail();
               }}
               className={`${iconBtnClass} absolute top-1 right-1.5 z-10`}
-              aria-label="Копировать подробности"
+              aria-label={t("alerts.copyDetails")}
             >
               {copied ? <Check size={14} /> : <Copy size={14} />}
             </button>

@@ -24,6 +24,7 @@ import {
 } from "../../alerts/AlertBusProvider";
 import { MoveItemDialog } from "../../folders/MoveItemDialog";
 import { useShell } from "../../layout/AppLayout";
+import { useI18n } from "../../../i18n";
 import { ConfirmDialog } from "../../ui/confirm-dialog";
 import { ItemActionsMenu } from "../ItemActionsMenu";
 import { ItemExtractDialog } from "../ItemExtractDialog";
@@ -41,6 +42,7 @@ export function ItemRowActions({
   onUpdated,
 }: ItemRowActionsProps) {
   const alerts = useAlerts();
+  const { t } = useI18n();
   useDismissAlertsOnUnmount([
     ITEM_RENAME_BUSY_ID,
     ITEM_RENAME_ERROR_ID,
@@ -204,8 +206,8 @@ export function ItemRowActions({
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={itemTitle.trim() || "Элемент"}
-        description="Удалить элемент без возможности восстановления?"
+        title={itemTitle.trim() || t("item.fallbackTitle")}
+        description={t("item.deleteConfirm")}
         busy={isDeleting}
         onConfirm={handleConfirmDelete}
       />

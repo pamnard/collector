@@ -10,6 +10,7 @@ import {
   AttachmentTitle,
   AttachmentTrigger,
 } from "@/components/ui/attachment";
+import { useI18n } from "../../i18n";
 import { MediaContextMenu, mediaContextMenuKind } from "./MediaContextMenu";
 import {
   fileTypeLabel,
@@ -28,6 +29,7 @@ export function MediaGalleryListRow({
   onRequestDelete,
   onPlayMedia,
 }: MediaGalleryListRowProps) {
+  const { t } = useI18n();
   const playable = isPlayableMediaType(file.media_type) && onPlayMedia;
 
   return (
@@ -53,7 +55,7 @@ export function MediaGalleryListRow({
         </AttachmentContent>
         <AttachmentActions>
           <AttachmentAction
-            aria-label={`Удалить ${file.filename}`}
+            aria-label={t("media.deleteFile", { filename: file.filename })}
             onClick={() => onRequestDelete(file)}
           >
             <Trash2 />
@@ -61,7 +63,7 @@ export function MediaGalleryListRow({
         </AttachmentActions>
         {playable ? (
           <AttachmentTrigger
-            aria-label={`Слушать ${file.filename}`}
+            aria-label={t("media.listenFile", { filename: file.filename })}
             onClick={() => onPlayMedia(file)}
           />
         ) : null}

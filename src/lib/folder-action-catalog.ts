@@ -1,4 +1,4 @@
-import { isInboxFolderName } from "@collector/shared";
+import { isInboxFolderName, translate, type AppLocale } from "@collector/shared";
 
 export type FolderActionId =
   | "new-note"
@@ -16,14 +16,30 @@ export type FolderActionDef = {
   label: string;
 };
 
+const FOLDER_ACTION_KEYS = {
+  "new-note": "folder.actions.newNote",
+  "new-folder": "folder.actions.newFolder",
+  move: "folder.actions.move",
+  "copy-path": "folder.actions.copyPath",
+  rename: "folder.actions.rename",
+  delete: "folder.actions.delete",
+} as const;
+
+export function getFolderActionLabel(
+  id: FolderActionId,
+  locale: AppLocale = "en",
+): string {
+  return translate(locale, FOLDER_ACTION_KEYS[id]);
+}
+
 /** Stable catalog order: Create → Manage → Modify. */
-export const FOLDER_ACTION_ORDER: readonly FolderActionDef[] = [
-  { id: "new-note", group: "create", label: "Новая заметка" },
-  { id: "new-folder", group: "create", label: "Новая папка" },
-  { id: "move", group: "manage", label: "Переместить папку в…" },
-  { id: "copy-path", group: "manage", label: "Копировать путь" },
-  { id: "rename", group: "modify", label: "Переименовать" },
-  { id: "delete", group: "modify", label: "Удалить" },
+export const FOLDER_ACTION_ORDER: readonly Omit<FolderActionDef, "label">[] = [
+  { id: "new-note", group: "create" },
+  { id: "new-folder", group: "create" },
+  { id: "move", group: "manage" },
+  { id: "copy-path", group: "manage" },
+  { id: "rename", group: "modify" },
+  { id: "delete", group: "modify" },
 ] as const;
 
 function isTopLevelInboxFolder(folderPath: string): boolean {
@@ -42,10 +58,14 @@ export function isFolderActionEnabled(
 
 export function listEnabledFolderActions(
   folderPath: string,
+  locale: AppLocale = "en",
 ): FolderActionDef[] {
   return FOLDER_ACTION_ORDER.filter((action) =>
     isFolderActionEnabled(action.id, folderPath),
-  );
+  ).map((action) => ({
+    ...action,
+    label: getFolderActionLabel(action.id, locale),
+  }));
 }
 
 /** Consecutive same-group actions become one section (for menu separators). */

@@ -42,7 +42,7 @@ describe("MediaGalleryVisualTile error containment (#1016)", () => {
     expect(screen.getByText("diagram.bmp")).toBeInTheDocument();
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Удалить diagram.bmp" }),
+      screen.getByRole("button", { name: "Delete diagram.bmp" }),
     );
     expect(onRequestDelete).toHaveBeenCalledWith(file);
   });

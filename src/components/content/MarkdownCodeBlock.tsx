@@ -11,6 +11,7 @@ import {
 } from "react";
 import { Button } from "../ui/button";
 import { useTheme } from "../../hooks/useTheme";
+import { t, useI18n } from "../../i18n";
 import { mermaidChromeStyle } from "./mermaid-editorial-theme";
 
 const MermaidDiagram = lazy(async () => {
@@ -71,12 +72,13 @@ function CopyCodeButton({ text }: { text: string }) {
     }
   }
 
+  const { t } = useI18n();
   const label =
     state === "copied"
-      ? "Скопировано"
+      ? t("common.copied")
       : state === "error"
-        ? "Не удалось скопировать"
-        : "Скопировать код";
+        ? t("content.copyFailed")
+        : t("content.copyCode");
 
   return (
     <Button
@@ -124,7 +126,9 @@ export function MarkdownPre({
         <Suspense
           fallback={
             <div className="markdown-mermaid-body custom-scrollbar" aria-busy="true">
-              <p className="markdown-mermaid-status">Загрузка диаграммы…</p>
+              <p className="markdown-mermaid-status">
+                {t("content.diagramLoading")}
+              </p>
             </div>
           }
         >

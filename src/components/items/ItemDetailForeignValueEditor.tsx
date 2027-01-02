@@ -5,6 +5,7 @@ import {
   toDateInputValue,
   toDatetimeLocalInputValue,
 } from "./item-detail-inline-editor-helpers";
+import { useI18n } from "../../i18n";
 import { inferPropertyKind } from "../../lib/frontmatter-property-kind";
 
 export function ItemDetailForeignValueEditor({
@@ -16,6 +17,7 @@ export function ItemDetailForeignValueEditor({
   value: unknown;
   onChange: (next: unknown) => void;
 }) {
+  const { t } = useI18n();
   const kind = inferPropertyKind(propertyKey, value);
   if (kind === "boolean") {
     return (
@@ -25,7 +27,7 @@ export function ItemDetailForeignValueEditor({
           checked={Boolean(value)}
           onChange={(event) => onChange(event.target.checked)}
         />
-        {Boolean(value) ? "да" : "нет"}
+        {Boolean(value) ? t("common.yes") : t("common.no")}
       </label>
     );
   }

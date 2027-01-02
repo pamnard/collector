@@ -95,7 +95,7 @@ describe("ItemDetailHero error containment (#1016)", () => {
     await waitFor(() => {
       expect(container.querySelector("img")).toBeNull();
     });
-    const playBtn = screen.getByRole("button", { name: "Смотреть видео" });
+    const playBtn = screen.getByRole("button", { name: "Watch video" });
     fireEvent.click(playBtn);
     expect(onPlay).toHaveBeenCalledTimes(1);
   });

@@ -124,7 +124,7 @@ describe("desktop media actions", () => {
       expect.any(String),
       expect.objectContaining({
         tone: "danger",
-        message: "Не удалось открыть ссылку",
+        message: "Failed to open link",
         detail: "opener down",
       }),
     );
@@ -138,7 +138,7 @@ describe("desktop media actions", () => {
       expect.any(String),
       expect.objectContaining({
         tone: "danger",
-        message: "Не удалось сохранить файл",
+        message: "Failed to save file",
         detail: "disk full",
       }),
     );

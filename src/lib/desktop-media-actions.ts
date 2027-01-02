@@ -4,6 +4,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { AlertsApi } from "../components/alerts/alert-store";
 import { errorMessage } from "../components/alerts/alert-store";
+import { t } from "../i18n";
 import { absolutePathForMediaDerive } from "../utils/derived-image-src";
 import { isExternalHttpUrl } from "../utils/open-external-url";
 
@@ -81,8 +82,8 @@ export async function copyVaultImageToClipboard(
   await runDesktopAction({
     alerts,
     id: DESKTOP_MEDIA_COPY_IMAGE_ALERT_ID,
-    successMessage: "Изображение скопировано",
-    failMessage: "Не удалось скопировать изображение",
+    successMessage: t("media.copyImageSuccess"),
+    failMessage: t("media.copyImageFail"),
     run: async () => {
       await invoke("copy_image_file_to_clipboard", { sourcePath });
     },
@@ -97,8 +98,8 @@ export async function saveVaultMediaFileAs(
   await runDesktopAction({
     alerts,
     id: DESKTOP_MEDIA_SAVE_ALERT_ID,
-    successMessage: "Файл сохранён",
-    failMessage: "Не удалось сохранить файл",
+    successMessage: t("media.saveFileSuccess"),
+    failMessage: t("media.saveFileFail"),
     run: async () => {
       const filename = suggestedFilename?.trim() || suggestedNameFromPath(sourcePath);
       const filter = extensionFilter(filename);
@@ -121,7 +122,7 @@ export async function openVaultMediaInDefaultApp(
   await runDesktopAction({
     alerts,
     id: DESKTOP_MEDIA_OPEN_ALERT_ID,
-    failMessage: "Не удалось открыть файл",
+    failMessage: t("media.openFileFail"),
     run: async () => {
       await openPath(sourcePath);
     },
@@ -135,7 +136,7 @@ export async function revealVaultMediaInFileManager(
   await runDesktopAction({
     alerts,
     id: DESKTOP_MEDIA_REVEAL_ALERT_ID,
-    failMessage: "Не удалось показать файл в папке",
+    failMessage: t("media.revealFileFail"),
     run: async () => {
       await revealItemInDir(sourcePath);
     },
@@ -166,10 +167,10 @@ export async function openExternalHref(
   await runDesktopAction({
     alerts,
     id: DESKTOP_EXTERNAL_URL_ALERT_ID,
-    failMessage: "Не удалось открыть ссылку",
+    failMessage: t("media.openUrlFail"),
     run: async () => {
       if (!isExternalHttpUrl(href)) {
-        throw new Error("Разрешены только http(s) ссылки");
+        throw new Error(t("media.httpOnlyError"));
       }
       await openUrl(href);
     },

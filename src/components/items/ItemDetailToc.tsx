@@ -3,6 +3,7 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { cn } from "@/lib/utils";
 import { useMainScrollElement } from "../../hooks/useMainScrollElement";
 import type { ArticleTocItem } from "../../lib/markdown/article-toc";
+import { useI18n } from "../../i18n";
 import { ItemDetailAsideSection } from "./ItemDetailAsideSection";
 
 type ItemDetailTocProps = {
@@ -89,9 +90,10 @@ export function ItemDetailToc({ items }: ItemDetailTocProps) {
     setActiveId(id);
   };
 
+  const { t } = useI18n();
   return (
-    <ItemDetailAsideSection title="Оглавление">
-      <nav aria-label="Оглавление">
+    <ItemDetailAsideSection title={t("item.toc.title")}>
+      <nav aria-label={t("item.toc.title")}>
         <ul className="grid gap-2.5 text-sm">
           {items.map((item) => {
             const isSub = item.level === 3;

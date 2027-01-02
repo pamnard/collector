@@ -96,12 +96,15 @@ describe("formatEmbeddingCatchUpBannerLabel", () => {
   it("shows ready/total when total is positive", () => {
     expect(
       formatEmbeddingCatchUpBannerLabel({ ready: 900, total: 7625 }),
+    ).toBe("Indexing recommendations… 900/7625");
+    expect(
+      formatEmbeddingCatchUpBannerLabel({ ready: 900, total: 7625 }, "ru"),
     ).toBe("Индексация рекомендаций… 900/7625");
   });
 
   it("omits counts when total is zero", () => {
     expect(formatEmbeddingCatchUpBannerLabel({ ready: 0, total: 0 })).toBe(
-      "Индексация рекомендаций…",
+      "Indexing recommendations…",
     );
   });
 });

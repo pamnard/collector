@@ -24,6 +24,7 @@ import { useDashboardTableSelection } from "./table/use-dashboard-table-selectio
 import { useItemTableTags } from "./table/use-item-table-tags";
 import { useInfiniteScroll } from "../../hooks/useInfiniteScroll";
 import { useMainScrollElement } from "../../hooks/useMainScrollElement";
+import { t } from "../../i18n";
 import { useAppSettings } from "../../context/AppSettingsContext";
 import { useShell } from "../layout/AppLayout";
 import type { useDashboardItems } from "../../hooks/useDashboardItems";
@@ -288,7 +289,9 @@ export function ItemTableView({ dashboard, onUpdated }: ItemTableViewProps) {
 
       {dashboard.hasMore && (
         <div ref={sentinelRef} className="py-6 text-center text-neutral-500 dark:text-neutral-400 text-sm">
-          {dashboard.isLoadingMore ? "Загрузка…" : "Прокрутите для следующих элементов"}
+          {dashboard.isLoadingMore
+            ? t("common.loading")
+            : t("dashboard.scrollForMore")}
         </div>
       )}
     </>

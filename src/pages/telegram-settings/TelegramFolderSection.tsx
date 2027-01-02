@@ -1,3 +1,4 @@
+import { useI18n } from "../../i18n";
 import {
   Select,
   SelectContent,
@@ -23,9 +24,10 @@ export function TelegramFolderSection({
   loading,
   changeFolder,
 }: Props) {
+  const { t } = useI18n();
   return (
     <div className="p-4">
-      <p className="font-medium">Папка назначения</p>
+      <p className="font-medium">{t("settings.telegram.folderTitle")}</p>
       <Select
         value={folderPath}
         onValueChange={(value) => {

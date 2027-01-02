@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useI18n } from "../../i18n";
 import type { getCollectorService } from "../../services/collector-client";
 
 type CollectorService = ReturnType<typeof getCollectorService>;
@@ -11,6 +12,7 @@ export function useTelegramSyncStatus(args: {
   showTelegramWarn: (message: string | null) => void;
 }) {
   const { service, runAction, showTelegramWarn } = args;
+  const { t, formatDateTime } = useI18n();
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
 
   const applySyncStatus = useCallback(
@@ -27,10 +29,10 @@ export function useTelegramSyncStatus(args: {
 
   const lastSyncLabel = useMemo(() => {
     if (!lastSyncAt) {
-      return "ещё не было";
+      return t("settings.telegram.lastSyncNever");
     }
-    return new Date(lastSyncAt).toLocaleString();
-  }, [lastSyncAt]);
+    return formatDateTime(lastSyncAt);
+  }, [formatDateTime, lastSyncAt, t]);
 
   const syncNow = async () => {
     await runAction(async () => {

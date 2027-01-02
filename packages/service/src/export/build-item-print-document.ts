@@ -2,6 +2,7 @@
  * Host-side: load vault item → print model → resolved HTML (#304).
  */
 
+import type { AppLocale } from "@collector/shared";
 import {
   listItemMediaWithPaths,
   resolveItemHeroMedia,
@@ -41,6 +42,7 @@ export function createBuildItemPrintHtml(deps: {
     content: string | null;
   }>;
   videoStillBytes: VideoStillBytes;
+  getLocale?: () => AppLocale;
 }): BuildItemPrintHtml {
   return async (itemId) => {
     const { path: vaultPath } = await deps.resolveActiveVault();
@@ -87,7 +89,7 @@ export function createBuildItemPrintHtml(deps: {
         src.startsWith("data:") ? src : (videoCache.get(src) ?? null),
     });
 
-    const html = renderResolvedPrintHtml(resolved);
+    const html = renderResolvedPrintHtml(resolved, deps.getLocale?.() ?? "en");
     for (const row of mediaRows) {
       if (
         !referenced.has(row.filename) &&

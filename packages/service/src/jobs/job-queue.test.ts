@@ -539,7 +539,7 @@ describe("createJobQueue (#628 / #629)", () => {
     expect(failures[0]).toMatchObject({
       id,
       type: "__test_noop",
-      summary: "Задача «__test_noop» не выполнилась",
+      summary: "Job “__test_noop” failed",
       detail: "noop permanent fail",
     });
     await queue.stop();

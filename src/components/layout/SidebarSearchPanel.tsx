@@ -1,5 +1,6 @@
 import { Search, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { useI18n } from "../../i18n";
 import { useShell } from "./AppLayout";
 import { Input } from "../ui/input";
 import { useSidebarSearchResults } from "./use-sidebar-search-results";
@@ -17,6 +18,7 @@ export function SidebarSearchPanel({
   vaultRevision,
   searchIndexBuilding = false,
 }: SidebarSearchPanelProps) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const { itemPruneSignal, sidebarSearchLiveSeq } = useShell();
   const {
@@ -35,8 +37,8 @@ export function SidebarSearchPanel({
   });
 
   const placeholder = searchIndexBuilding
-    ? "Поиск по названию… (индекс строится)"
-    : "Поиск...";
+    ? t("sidebar.search.placeholderTitleOnly")
+    : t("sidebar.search.placeholder");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -58,7 +60,7 @@ export function SidebarSearchPanel({
             placeholder={placeholder}
             title={
               searchIndexBuilding
-                ? "Полнотекстовый поиск по содержимому ещё строится — ищем только по названию и описанию"
+                ? t("sidebar.search.titleOnlyHint")
                 : undefined
             }
             className="h-9 border-black/10 dark:border-white/10 bg-neutral-100/80 dark:bg-neutral-700/80 pl-9 pr-9 text-sm"
@@ -68,8 +70,8 @@ export function SidebarSearchPanel({
               type="button"
               onClick={() => onSearchChange("")}
               className="absolute right-2 rounded-lg p-1 text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100"
-              title="Очистить"
-              aria-label="Очистить поиск"
+              title={t("sidebar.search.clearTitle")}
+              aria-label={t("sidebar.search.clearAria")}
             >
               <X size={16} />
             </button>
@@ -80,11 +82,13 @@ export function SidebarSearchPanel({
       <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar">
         {!debouncedQuery.trim() ? (
           <p className="px-4 py-3 text-sm text-neutral-500">
-            Введите запрос для поиска
+            {t("sidebar.search.enterQuery")}
           </p>
         ) : null}
         {isLoading ? (
-          <p className="px-4 py-3 text-sm text-neutral-500">Поиск…</p>
+          <p className="px-4 py-3 text-sm text-neutral-500">
+            {t("sidebar.search.searching")}
+          </p>
         ) : null}
         {error ? (
           <p className="px-4 py-3 text-sm text-red-400 whitespace-pre-wrap">
@@ -92,7 +96,9 @@ export function SidebarSearchPanel({
           </p>
         ) : null}
         {!isLoading && !error && debouncedQuery.trim() && results.length === 0 ? (
-          <p className="px-4 py-3 text-sm text-neutral-500">Ничего не найдено</p>
+          <p className="px-4 py-3 text-sm text-neutral-500">
+            {t("sidebar.search.empty")}
+          </p>
         ) : null}
         <ul className="divide-y divide-black/10 dark:divide-white/10">
           {results.map((item) => (
@@ -122,7 +128,7 @@ export function SidebarSearchPanel({
               disabled={isLoadingMore}
               className="w-full rounded-lg px-3 py-2 text-sm text-neutral-700 dark:text-neutral-200 transition-colors hover:bg-neutral-100/65 dark:hover:bg-neutral-700/65 disabled:opacity-60"
             >
-              {isLoadingMore ? "Загрузка…" : "Загрузить ещё"}
+              {isLoadingMore ? t("common.loading") : t("sidebar.search.loadMore")}
             </button>
           </div>
         ) : null}

@@ -1,3 +1,5 @@
+import { useI18n } from "../../i18n";
+
 const SKELETON_COUNT = 8;
 
 export function DashboardGridSkeleton() {
@@ -15,18 +17,21 @@ export function DashboardGridSkeleton() {
 }
 
 export function DashboardTableSkeleton() {
+  const { t } = useI18n();
   return (
     <div className="rounded-lg border border-black/10 dark:border-white/10 overflow-x-auto">
       <table className="w-full table-fixed text-sm">
         <thead className="bg-neutral-100/30 dark:bg-neutral-700/30 text-neutral-500 dark:text-neutral-400">
           <tr>
             <th className="h-10 w-10 px-2" aria-hidden />
-            <th className="h-10 px-3 text-left font-medium">Название</th>
+            <th className="h-10 px-3 text-left font-medium">
+              {t("table.columns.title")}
+            </th>
             <th className="h-10 w-28 px-3 text-left font-medium whitespace-nowrap">
-              Создано
+              {t("table.columns.created_at")}
             </th>
             <th className="h-10 w-16 px-3 text-right font-medium">
-              <span className="sr-only">Действия</span>
+              <span className="sr-only">{t("table.columns.actions")}</span>
             </th>
           </tr>
         </thead>

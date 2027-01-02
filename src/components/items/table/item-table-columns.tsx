@@ -1,6 +1,7 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import type { TagWithCount } from "@collector/core";
 import type { ItemFile } from "@collector/shared";
+import { t } from "../../../i18n";
 import {
   ItemTableActionsCell,
   ItemTableContentTypeCell,
@@ -87,7 +88,7 @@ export function createItemTableColumns({
     },
     {
       id: "actions",
-      header: () => <span className="sr-only">Действия</span>,
+      header: () => <span className="sr-only">{t("table.columns.actions")}</span>,
       enableHiding: false,
       enableSorting: false,
       cell: ({ row }) => (

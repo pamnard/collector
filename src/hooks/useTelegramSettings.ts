@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "../components/alerts/alert-store";
+import { t } from "../i18n";
 import { getCollectorService } from "../services/collector-client";
 import { useTelegramAlerts } from "./telegram-settings/useTelegramAlerts";
 import { useTelegramConnection } from "./telegram-settings/useTelegramConnection";
@@ -55,7 +56,7 @@ export function useTelegramSettings() {
       await service.credentials.getCredentialsAvailability();
     const credReason = availability.available
       ? null
-      : (availability.reason ?? "Хранилище секретов недоступно");
+      : (availability.reason ?? t("settings.telegram.keychainUnavailable"));
 
     const [settings, tree, tokenPresent] = await Promise.all([
       service.telegramSync.getTelegramSyncSettings(),

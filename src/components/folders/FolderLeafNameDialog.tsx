@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "../../i18n";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -93,7 +94,7 @@ export function FolderLeafNameDialog({
             disabled={busy}
             onClick={() => onOpenChange(false)}
           >
-            Отмена
+            {t("common.cancel")}
           </Button>
           <Button
             type="button"

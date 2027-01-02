@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { FolderTreeNode } from "@collector/core";
 import { INBOX_FOLDER_NAME } from "@collector/shared";
+import { t } from "../../i18n";
 import type { getCollectorService } from "../../services/collector-client";
 
 type CollectorService = ReturnType<typeof getCollectorService>;
@@ -69,7 +70,7 @@ export function useTelegramPreferences(args: {
   const changeIntervalMinutes = async (raw: string) => {
     const minutes = Number(raw);
     if (!Number.isFinite(minutes) || minutes < 1) {
-      showTelegramError("Интервал должен быть целым числом минут ≥ 1");
+      showTelegramError(t("settings.telegram.intervalValidationError"));
       return;
     }
     await runAction(async () => {

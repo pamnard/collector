@@ -1,4 +1,5 @@
 import { CONTENT_TYPES, type ContentType } from "@collector/shared";
+import { useI18n } from "../../i18n";
 import type { ItemFormValues } from "../../types/item";
 import { FolderPicker } from "../folders/FolderPicker";
 import { TagPicker } from "../tags/TagPicker";
@@ -10,8 +11,9 @@ import {
   SelectValue,
 } from "../ui/select";
 import {
-  CONTENT_TYPE_LABELS,
   fromDatetimeLocalInput,
+  getContentTypeLabel,
+  getProductPropertyLabel,
   PRODUCT_PROPERTY_ROWS,
   toDatetimeLocalInputValue,
 } from "./item-detail-inline-editor-helpers";
@@ -27,9 +29,11 @@ export function ItemDetailProductPropertyRows({
     value: ItemFormValues[K],
   ) => void;
 }) {
+  const { locale, t } = useI18n();
   return (
     <>
-      {PRODUCT_PROPERTY_ROWS.map(({ key, label }) => {
+      {PRODUCT_PROPERTY_ROWS.map((key) => {
+        const label = getProductPropertyLabel(key, locale);
         if (key === "description") {
           return (
             <ItemDetailPropertyRow key={key} label={label} kind="text">
@@ -37,7 +41,7 @@ export function ItemDetailProductPropertyRows({
                 value={values.description}
                 onChange={(event) => update("description", event.target.value)}
                 rows={2}
-                placeholder="Описание"
+                placeholder={t("item.form.descriptionPlaceholder")}
                 className="w-full rounded-lg border border-black/10 dark:border-white/10 bg-neutral-100/20 dark:bg-neutral-700/20 px-3 py-2 text-sm resize-y"
               />
             </ItemDetailPropertyRow>
@@ -56,7 +60,7 @@ export function ItemDetailProductPropertyRows({
                 }}
                 items={CONTENT_TYPES.map((type) => ({
                   value: type,
-                  label: CONTENT_TYPE_LABELS[type],
+                  label: getContentTypeLabel(type, locale),
                 }))}
               >
                 <SelectTrigger className="w-full">
@@ -65,7 +69,7 @@ export function ItemDetailProductPropertyRows({
                 <SelectContent alignItemWithTrigger={false} align="start">
                   {CONTENT_TYPES.map((type) => (
                     <SelectItem key={type} value={type}>
-                      {CONTENT_TYPE_LABELS[type]}
+                      {getContentTypeLabel(type, locale)}
                     </SelectItem>
                   ))}
                 </SelectContent>

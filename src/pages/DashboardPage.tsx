@@ -9,6 +9,7 @@ import {
 import { errorMessage } from "../components/alerts/alert-store";
 import { collectDroppedFiles } from "../lib/drop-entries";
 import { resolveDropTargetFolder } from "../lib/resolve-drop-target-folder";
+import { useI18n } from "../i18n";
 import { getCollectorService } from "../services/collector-client";
 
 const DASHBOARD_IMPORT_ID = "dashboard-import";
@@ -24,6 +25,7 @@ export function DashboardPage() {
     activeFilter,
   } = useShell();
   const alerts = useAlerts();
+  const { t } = useI18n();
   useDismissAlertsOnUnmount([DASHBOARD_IMPORT_ID, DASHBOARD_IMPORT_ERROR_ID]);
   const [isDragging, setIsDragging] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
@@ -34,12 +36,12 @@ export function DashboardPage() {
       alerts.upsert(DASHBOARD_IMPORT_ID, {
         tone: "info",
         dismissible: false,
-        message: "Импорт файлов…",
+        message: t("dashboard.importingFiles"),
       });
     } else {
       alerts.dismiss(DASHBOARD_IMPORT_ID);
     }
-  }, [alerts, isImporting]);
+  }, [alerts, isImporting, t]);
 
   const handleDragEnter = useCallback((event: DragEvent) => {
     event.preventDefault();
@@ -118,7 +120,7 @@ export function DashboardPage() {
         !dashboard.error &&
         !dashboard.isLoading && (
           <p className="text-neutral-500 dark:text-neutral-400">
-            Ничего не найдено.
+            {t("dashboard.nothingFound")}
           </p>
         )}
 
@@ -131,7 +133,7 @@ export function DashboardPage() {
       {isDragging && !isImporting && (
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-lg border-2 border-dashed border-emerald-500/60 bg-emerald-500/10">
           <p className="rounded-lg bg-white/90 px-4 py-2 text-sm text-neutral-900 shadow-xs dark:bg-neutral-800/90 dark:text-neutral-100">
-            Отпустите, чтобы импортировать
+            {t("dashboard.dropToImport")}
           </p>
         </div>
       )}

@@ -5,6 +5,7 @@ import {
 } from "../alerts/AlertBusProvider";
 import { errorMessage } from "../alerts/alert-store";
 import { EMPTY_ITEM_FORM, type ItemFormValues } from "../../types/item";
+import { useI18n } from "../../i18n";
 import { ItemForm } from "./ItemForm";
 import { rememberItems } from "../../lib/item-known-preview";
 import { getCollectorService } from "../../services/collector-client";
@@ -34,6 +35,7 @@ export function CreateItemDialog({
   initialFolderPath,
 }: CreateItemDialogProps) {
   const alerts = useAlerts();
+  const { t } = useI18n();
   useDismissAlertsOnUnmount([CREATE_ITEM_ERROR_ID]);
   const [values, setValues] = useState<ItemFormValues>(() => ({
     ...EMPTY_ITEM_FORM,
@@ -96,7 +98,7 @@ export function CreateItemDialog({
       >
         <form onSubmit={handleSubmit} className="contents">
           <DialogHeader>
-            <DialogTitle>Новый элемент</DialogTitle>
+            <DialogTitle>{t("item.newItemTitle")}</DialogTitle>
           </DialogHeader>
 
           <ItemForm values={values} onChange={setValues} />
@@ -108,13 +110,13 @@ export function CreateItemDialog({
               disabled={isSaving}
               onClick={() => onOpenChange(false)}
             >
-              Отмена
+              {t("common.cancel")}
             </Button>
             <Button
               type="submit"
               disabled={isSaving || !values.title.trim()}
             >
-              {isSaving ? "Сохранение…" : "Создать"}
+              {isSaving ? t("common.saving") : t("common.create")}
             </Button>
           </DialogFooter>
         </form>

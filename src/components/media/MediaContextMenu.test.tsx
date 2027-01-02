@@ -74,7 +74,7 @@ describe("MediaContextMenu", () => {
       </AlertBusProvider>,
     );
     expect(screen.getByAltText("x")).toBeTruthy();
-    expect(screen.queryByText("Копировать изображение")).toBeNull();
+    expect(screen.queryByText("Copy image")).toBeNull();
   });
 
   it("wires image actions to vault original path", () => {
@@ -91,13 +91,13 @@ describe("MediaContextMenu", () => {
     );
     const menu = within(container);
 
-    fireEvent.click(menu.getByRole("menuitem", { name: /Копировать изображение/ }));
+    fireEvent.click(menu.getByRole("menuitem", { name: /Copy image/ }));
     expect(copyVaultImageToClipboard).toHaveBeenCalledWith(
       expect.anything(),
       "/vault/note.media/a.png",
     );
 
-    fireEvent.click(menu.getByRole("menuitem", { name: /Сохранить как/ }));
+    fireEvent.click(menu.getByRole("menuitem", { name: /Save as/ }));
     expect(saveVaultMediaFileAs).toHaveBeenCalledWith(
       expect.anything(),
       "/vault/note.media/a.png",
@@ -105,14 +105,14 @@ describe("MediaContextMenu", () => {
     );
 
     fireEvent.click(
-      menu.getByRole("menuitem", { name: /Открыть в программе по умолчанию/ }),
+      menu.getByRole("menuitem", { name: /Open in default app/ }),
     );
     expect(openVaultMediaInDefaultApp).toHaveBeenCalledWith(
       expect.anything(),
       "/vault/note.media/a.png",
     );
 
-    fireEvent.click(menu.getByRole("menuitem", { name: /Показать в папке/ }));
+    fireEvent.click(menu.getByRole("menuitem", { name: /Show in folder/ }));
     expect(revealVaultMediaInFileManager).toHaveBeenCalledWith(
       expect.anything(),
       "/vault/note.media/a.png",
@@ -129,7 +129,7 @@ describe("MediaContextMenu", () => {
     );
     const menu = within(container);
 
-    expect(menu.queryByRole("menuitem", { name: /Копировать изображение/ })).toBeNull();
-    expect(menu.getByRole("menuitem", { name: /Сохранить как/ })).toBeTruthy();
+    expect(menu.queryByRole("menuitem", { name: /Copy image/ })).toBeNull();
+    expect(menu.getByRole("menuitem", { name: /Save as/ })).toBeTruthy();
   });
 });

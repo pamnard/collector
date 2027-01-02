@@ -7,6 +7,8 @@ import type { ExtractPort } from "@collector/api";
 import {
   itemExtractAutoIdempotencyKey,
   itemExtractAutoJobType,
+  translate,
+  type AppLocale,
   type ItemExtractAutoJobPayload,
 } from "@collector/shared";
 import type { ExtractAutoAttemptStore } from "../../extract/extract-auto-attempt-store.js";
@@ -29,6 +31,7 @@ export type ItemExtractAutoHandlerDeps = {
   extractItemCandidate: ExtractPort["extractItemCandidate"];
   extractAutoAttempts: ExtractAutoAttemptStore;
   jobPermanentFailure: JobPermanentFailureStore;
+  getLocale?: () => AppLocale;
 };
 
 function reportShortcodeFailure(
@@ -38,11 +41,12 @@ function reportShortcodeFailure(
   shortcode: string,
   candidateUrl: string,
   error: string,
+  locale: AppLocale = "en",
 ): void {
   notifyJobPermanentFailure(store, {
     id: `itemExtractAuto:${itemId}:${shortcode}`,
     type: itemExtractAutoJobType.id,
-    summary: "Не удалось импортировать по ссылке в заметке",
+    summary: translate(locale, "service.jobExtractAutoFailed"),
     detail: [
       `itemId: ${itemId}`,
       `shortcode: ${shortcode}`,
@@ -100,6 +104,7 @@ export function createItemExtractAutoHandler(
           shortcode,
           candidate.url,
           message,
+          deps.getLocale?.() ?? "en",
         );
       }
     }

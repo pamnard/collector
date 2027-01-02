@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
+import { t } from "../i18n";
 import {
   downloadAndInstallUpdate,
   fetchAvailableUpdate,
@@ -15,7 +16,7 @@ export function useAppUpdater() {
     if (!isUpdaterAvailable()) {
       setProgress({
         stage: "error",
-        message: "Обновления доступны только в установленной desktop-версии.",
+        message: t("settings.updates.desktopOnlyError"),
       });
       return;
     }

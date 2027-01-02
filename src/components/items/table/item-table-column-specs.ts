@@ -1,3 +1,4 @@
+import { translate, type AppLocale } from "@collector/shared";
 import type { DashboardItemSort } from "@collector/api";
 import {
   isItemIdSortKey,
@@ -6,49 +7,58 @@ import {
 import type { ColumnVisibilitySpec } from "./resolve-column-visibility";
 
 export interface ItemTableColumnSpec extends ColumnVisibilitySpec {
-  label: string;
+  id: ItemTableColumnId;
   /** Server-side sort key; must also be allowlisted in core (#339). */
   sortKey?: string;
+}
+
+export type ItemTableColumnId =
+  | "title"
+  | "created_at"
+  | "content_type"
+  | "tags"
+  | "updated_at"
+  | "actions";
+
+export function getItemTableColumnLabel(
+  id: ItemTableColumnId,
+  locale: AppLocale = "en",
+): string {
+  return translate(locale, `table.columns.${id}`);
 }
 
 export const ITEM_TABLE_COLUMN_SPECS: readonly ItemTableColumnSpec[] = [
   {
     id: "title",
-    label: "Название",
     defaultVisible: true,
     enableHiding: true,
     sortKey: "title",
   },
   {
     id: "created_at",
-    label: "Создано",
     defaultVisible: true,
     enableHiding: true,
     sortKey: "created_at",
   },
   {
     id: "content_type",
-    label: "Тип",
     defaultVisible: false,
     enableHiding: true,
     sortKey: "content_type",
   },
   {
     id: "tags",
-    label: "Теги",
     defaultVisible: false,
     enableHiding: true,
   },
   {
     id: "updated_at",
-    label: "Обновлено",
     defaultVisible: false,
     enableHiding: true,
     sortKey: "updated_at",
   },
   {
     id: "actions",
-    label: "Действия",
     defaultVisible: true,
     enableHiding: false,
   },

@@ -2,6 +2,7 @@
  * Serialize {@link ItemPrintModel} into a light-theme print HTML document (#304).
  */
 
+import { translate, type AppLocale } from "@collector/shared";
 import type {
   ItemPrintInlineMedia,
   ItemPrintModel,
@@ -37,24 +38,30 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function mediaToHtml(media: ResolvedPrintMedia): string {
+function mediaToHtml(media: ResolvedPrintMedia, locale: AppLocale): string {
   if (media.kind === "image") {
     return `<figure class="print-inline-media"><img src="${media.dataUri}" alt="${escapeHtml(media.alt)}" /></figure>`;
   }
   if (media.kind === "videoStill") {
-    return `<figure class="print-inline-media print-video-still"><img src="${media.dataUri}" alt="${escapeHtml(media.alt || media.filename)}" /><figcaption>Видео: ${escapeHtml(media.filename)}</figcaption></figure>`;
+    const caption = translate(locale, "service.printVideoCaption", {
+      filename: media.filename,
+    });
+    return `<figure class="print-inline-media print-video-still"><img src="${media.dataUri}" alt="${escapeHtml(media.alt || media.filename)}" /><figcaption>${escapeHtml(caption)}</figcaption></figure>`;
   }
   const label = `${media.mediaType}: ${media.filename}`;
   return `<p class="print-media-placeholder">${escapeHtml(label)}</p>`;
 }
 
-export function renderResolvedPrintHtml(doc: ResolvedItemPrintDocument): string {
+export function renderResolvedPrintHtml(
+  doc: ResolvedItemPrintDocument,
+  locale: AppLocale = "en",
+): string {
   const bodyHtml = doc.bodyParts
     .map((part) => {
       if (part.kind === "markdown") {
         return markdownSegmentToHtml(part.text);
       }
-      return mediaToHtml(part.media);
+      return mediaToHtml(part.media, locale);
     })
     .join("\n");
 

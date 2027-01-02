@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FolderTreeNode } from "@collector/core";
+import { useI18n } from "../../i18n";
 import {
   useAlerts,
   useDismissAlertsOnUnmount,
@@ -37,6 +38,7 @@ export function MoveItemDialog({
   onConfirm,
 }: MoveItemDialogProps) {
   const alerts = useAlerts();
+  const { t } = useI18n();
   useDismissAlertsOnUnmount([ITEM_FOLDER_SUGGEST_ERROR_ID]);
   const [suggestions, setSuggestions] = useState<FolderSuggestionRow[]>([]);
 
@@ -81,7 +83,7 @@ export function MoveItemDialog({
         setSuggestions([]);
         alerts.upsert(ITEM_FOLDER_SUGGEST_ERROR_ID, {
           tone: "danger",
-          message: "Не удалось подобрать папки",
+          message: t("folder.dialogs.suggestFoldersError"),
           detail: errorMessage(error),
         });
       }
@@ -96,10 +98,10 @@ export function MoveItemDialog({
     <FolderDestinationDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Переместить файл"
+      title={t("folder.dialogs.moveItemTitle")}
       description={
         <>
-          Выберите папку для{" "}
+          {t("folder.dialogs.moveItemDescriptionPrefix")}{" "}
           <span className="break-all font-medium text-foreground">
             {itemLabel}
           </span>
@@ -108,7 +110,7 @@ export function MoveItemDialog({
       }
       destinations={destinations}
       suggestions={suggestions}
-      listAriaLabel="Папка назначения"
+      listAriaLabel={t("folder.dialogs.destinationAria")}
       onConfirm={onConfirm}
     />
   );

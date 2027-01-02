@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { JobPermanentFailure, Subscription } from "@collector/api";
+import { setActiveLocale } from "../i18n/active-locale.ts";
 import { subscribeJobPermanentFailureAlerts } from "./job-permanent-failure-alerts.ts";
 
 function subscriptionFrom(teardown: () => void): Subscription {
@@ -47,7 +48,7 @@ describe("subscribeJobPermanentFailureAlerts (#640)", () => {
         input: {
           tone: "danger",
           dismissible: true,
-          message: "noop permanent fail",
+          message: "Job “__test_noop” failed",
           detail: "tech dump",
         },
       },
@@ -61,5 +62,33 @@ describe("subscribeJobPermanentFailureAlerts (#640)", () => {
       attempts: 1,
     });
     assert.equal(upserted.length, 1);
+  });
+
+  it("translates generic failures into the active locale", () => {
+    const messages: unknown[] = [];
+    setActiveLocale("ru");
+    try {
+      subscribeJobPermanentFailureAlerts(
+        {
+          subscribeJobPermanentFailure(onUpdate) {
+            onUpdate({
+              id: "j3",
+              type: "vaultIndexSync",
+              summary: "Job “vaultIndexSync” failed",
+              attempts: 1,
+            });
+            return subscriptionFrom(() => {});
+          },
+        },
+        {
+          upsert(_id, input) {
+            messages.push(input.message);
+          },
+        },
+      );
+    } finally {
+      setActiveLocale("en");
+    }
+    assert.deepEqual(messages, ["Задача «vaultIndexSync» не выполнилась"]);
   });
 });

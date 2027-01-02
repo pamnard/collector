@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useLocation } from "react-router-dom";
 import { folderPathFromItemPath } from "@collector/shared";
+import { t } from "../../../i18n";
 import type { AdjacentItemsResult } from "@collector/api";
 import {
   useAlerts,
@@ -108,7 +109,7 @@ export function ItemChromeProvider({ children }: { children: ReactNode }) {
       alerts.upsert(ITEM_COPY_ALERT_ID, {
         tone: next === "failed" ? "danger" : "info",
         message:
-          next === "failed" ? "Не удалось скопировать id" : "Id скопирован",
+          next === "failed" ? t("item.copyIdFailed") : t("item.copyIdSuccess"),
         onDismiss: dismissIdCopyFeedback,
       });
       idCopyFeedbackTimer.current = window.setTimeout(() => {

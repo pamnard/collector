@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 
 export type FolderDestinationRow = {
@@ -59,11 +60,13 @@ export function FolderDestinationDialog({
   description,
   destinations,
   listAriaLabel,
-  confirmLabel = "Переместить",
+  confirmLabel,
   initialSelectedPath,
   suggestions,
   onConfirm,
 }: FolderDestinationDialogProps) {
+  const { t } = useI18n();
+  const resolvedConfirmLabel = confirmLabel ?? t("common.move");
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
 
   useEffect(() => {
@@ -136,10 +139,12 @@ export function FolderDestinationDialog({
         </div>
         {visibleSuggestions.length > 0 ? (
           <div className="space-y-2">
-            <p className="text-sm font-medium text-foreground">Возможно сюда</p>
+            <p className="text-sm font-medium text-foreground">
+              {t("folder.dialogs.moveSuggestedHeading")}
+            </p>
             <div
               role="group"
-              aria-label="Предлагаемые папки"
+              aria-label={t("folder.dialogs.suggestedFoldersAria")}
               className="overflow-hidden rounded-lg border border-border"
             >
               {visibleSuggestions.map((row) => {
@@ -174,14 +179,14 @@ export function FolderDestinationDialog({
             variant="outline"
             onClick={() => handleOpenChange(false)}
           >
-            Отмена
+            {t("common.cancel")}
           </Button>
           <Button
             type="button"
             disabled={selectedPath === null}
             onClick={handleConfirm}
           >
-            {confirmLabel}
+            {resolvedConfirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>
